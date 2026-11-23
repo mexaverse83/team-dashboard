@@ -8,7 +8,8 @@ export interface UpcomingInputs {
   today: string
   recurring: Array<{ name: string; amount: number; frequency: string; next_due_date?: string | null }>
   installments: Array<{ name: string; installment_amount: number; installment_count: number; payments_made?: number | null; start_date?: string | null }>
-  recurringIncome: Array<{ name: string; amount: number; recurrence?: string | null; day_of_month?: number | null; start_date?: string | null }>
+  /** Amounts already in MXN (USD rows converted by the caller). */
+  recurringIncome: Array<{ name: string; amount: number; recurrence?: string | null; day_of_month?: number | null; start_date?: string | null; end_date?: string | null; active?: boolean | null }>
   postedIncomeMerchants: string[]
   babyEvents: PlanEvent[]
   westLump?: { date: string; amount: number } | null
@@ -75,7 +76,8 @@ export function buildUpcoming(input: UpcomingInputs): Array<SummaryUpcomingItem 
     for (const month of [today.slice(0, 7), addMonthsKey(today, 1)]) {
       const date = dayInMonth(month, day)
       if (!inWindow(date)) continue
-      if (income.start_date && date < income.start_date) continue
+      if (income.start_date && date < income.start_date.slice(0, 10)) continue
+      if (income.end_date && date > income.end_date.slice(0, 10)) continue
       if (month === today.slice(0, 7) && posted.has(income.name.trim().toLowerCase())) continue
       raw.push({ date, label: income.name, amount: Math.abs(income.amount), kind: 'income' })
     }

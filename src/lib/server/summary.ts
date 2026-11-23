@@ -20,11 +20,12 @@ import { buildOwnerSpend, buildRecentTransactions, buildVariable } from '@/lib/s
 import { buildUpcoming } from '@/lib/summary/upcoming'
 import { buildCryptoSummary, cryptoQuantities, type CryptoHoldingRow } from '@/lib/summary/crypto'
 import { getWestProjection, type WestProjection } from '@/lib/server/west'
+import { incomeUsdMxn, type IncomeFx } from '@/lib/server/income-fx'
+import { incomeCurrency, monthlyRecurringIncomeMxn, recurringIncomeForMonth, recurringIncomeMxn, recurringIncomeStatus, recurringIncomeSteps } from '@/lib/recurring-income'
 
 import type { SummaryResponse, SummaryWestPlan } from '@/lib/summary/types'
 
 const FREQ_DIVISOR: Record<string, number> = { weekly: 0.25, biweekly: 0.5, monthly: 1, quarterly: 3, yearly: 12 }
-const RI_DIVISOR: Record<string, number> = { monthly: 1, bimonthly: 2, annual: 12 }
 const TX_COLUMNS = 'id,transaction_date,type,amount_mxn,amount,category_id,merchant,tags,owner,coverage_start,coverage_end,created_at'
 
 export interface BuildSummaryOptions {
@@ -45,6 +46,10 @@ export class SummaryUnavailableError extends Error {
 }
 
 type Res<T> = { data: T[] | null; error: unknown }
+type RecurringIncomeRow = {
+  name: string; amount: number; recurrence: string; owner: string; category?: string
+  start_date?: string | null; end_date?: string | null; day_of_month?: number | null; currency?: string | null
+}
 const rowsOf = <T>(res: Res<T>): T[] => {
   if (res.error) throw new SummaryUnavailableError()
   return res.data || []
@@ -77,6 +82,12 @@ export async function buildSummary(
       return held.length > 0 ? fetchCryptoPrices(held) : null
     })
     .catch(() => null)
+  // Recurring income starts early too: a USD salary needs the USD/MXN rate,
+  // fetched alongside the main batch (and only when a row is in USD).
+  const recurringIncomeP = Promise.resolve(supabase.from('finance_recurring_income').select('*').eq('active', true)) as Promise<Res<RecurringIncomeRow>>
+  const incomeFxP: Promise<IncomeFx | null> = recurringIncomeP
+    .then(res => incomeUsdMxn(res.data || []))
+    .catch(() => null)
   const westP: Promise<WestProjection | null> = westOverride !== undefined
     ? Promise.resolve(westOverride || null)
     : getWestProjection(supabase, { now }).catch(() => null)
@@ -97,7 +108,7 @@ export async function buildSummary(
       supabase.from('finance_emergency_fund').select('*').order('created_at', { ascending: false }).limit(1),
       supabase.from('finance_goals').select('*').eq('is_completed', false),
       supabase.from('finance_income_sources').select('*').eq('is_active', true),
-      supabase.from('finance_recurring_income').select('*').eq('active', true),
+      recurringIncomeP,
       // Plan ledgers, bounded to each plan's lifetime.
       fetchAllRows<TxRow>((from, to) => supabase.from('finance_transactions').select('id,transaction_date,amount_mxn,amount')
         .contains('tags', ['fertility']).eq('type', 'expense')
@@ -121,7 +132,9 @@ export async function buildSummary(
   const efRows = rowsOf(efRes as Res<EmergencyFundRow>)
   const goals = rowsOf(goalsRes as Res<GoalRow>)
   const incomeSources = rowsOf(incomeSourcesRes as Res<{ name: string; type: string; amount: number; frequency: string }>)
-  const recurringIncome = rowsOf(recurringIncomeRes as Res<{ name: string; amount: number; recurrence: string; owner: string; category?: string; start_date?: string | null; day_of_month?: number | null }>)
+  const recurringIncome = rowsOf(recurringIncomeRes as Res<RecurringIncomeRow>)
+  const incomeFx = await incomeFxP
+  const usdMxn = incomeFx?.rate ?? null
   const holdings = rowsOf(holdingsRes as Res<CryptoHoldingRow>)
 
   const catMap = new Map(categories.map(c => [c.id, c]))
@@ -167,11 +180,20 @@ export async function buildSummary(
 
   // ── Income ────────────────────────────────────────────────────────────
   const incSources = incomeSources.map(s => ({ name: s.name, type: s.type, monthly_amount: Math.round(s.amount / (FREQ_DIVISOR[s.frequency] || 1)) }))
-  const currentRI = recurringIncome.filter(r => !r.start_date || r.start_date <= today)
-  const futureRI = recurringIncome.filter(r => r.start_date && r.start_date > today)
-  const riShape = (r: typeof recurringIncome[number]) => ({
+  // This month's recurring income: rows whose pay date falls between their
+  // start_date and end_date (a salary ending Nov 30 counts in November only;
+  // its replacement starting Dec 1 counts from December), USD at the live rate.
+  const currentRI = recurringIncomeForMonth(recurringIncome, month)
+  // Not paying this month yet but starting after the 1st (later this month
+  // after its pay day, or a later month); ended rows are history.
+  const futureRI = recurringIncome.filter(r => !currentRI.includes(r) && recurringIncomeStatus(r, today) !== 'ended'
+    && !!r.start_date && r.start_date.slice(0, 10) > monthStart)
+  const monthlyMxn = (r: RecurringIncomeRow) => monthlyRecurringIncomeMxn(r, usdMxn) ?? 0
+  const riShape = (r: RecurringIncomeRow) => ({
     name: r.name, type: r.category || 'recurring_income', owner: r.owner,
-    monthly_amount: Math.round(r.amount / (RI_DIVISOR[r.recurrence] || 1)), start_date: r.start_date ?? null,
+    monthly_amount: Math.round(monthlyMxn(r)), start_date: r.start_date ?? null, end_date: r.end_date ?? null,
+    currency: incomeCurrency(r),
+    ...(incomeCurrency(r) === 'USD' ? { amount_usd: r.amount, usd_mxn: usdMxn, usd_mxn_source: incomeFx?.source ?? null } : {}),
   })
   const riSources = currentRI.map(riShape)
   const futureRISources = futureRI.map(r => ({ ...riShape(r), start_date: r.start_date as string }))
@@ -280,6 +302,8 @@ export async function buildSummary(
     recurringIncome: currentRI,
     postedMerchants: monthIncomeRows.map(t => t.merchant),
     monthlyBaseline: totalMonthlyIncome,
+    month,
+    usdMxn,
   })
   const projectedMonthSavings = monthIncome.expected - spendProjection.projected_spend
 
@@ -313,7 +337,7 @@ export async function buildSummary(
     month,
     projectedSavings: projectedMonthSavings,
     runRate: discretionary,
-    futureIncome: futureRISources,
+    futureIncome: recurringIncomeSteps(recurringIncome, month, `${goalsBuild.target_year}-12`, monthlyMxn),
     babyEvents: babyPlan.remaining_events,
     babyRoutine,
     knownLumps: west?.schedule.lump_sum_month && west.schedule.lump_sum_amount > 0
@@ -375,7 +399,11 @@ export async function buildSummary(
     today,
     recurring,
     installments,
-    recurringIncome: currentRI.concat(futureRI),
+    // Every row with its MXN amount; buildUpcoming honours start/end per date.
+    recurringIncome: recurringIncome.flatMap(r => {
+      const amount = recurringIncomeMxn(r, usdMxn)
+      return amount === null ? [] : [{ ...r, amount }]
+    }),
     postedIncomeMerchants: monthIncomeRows.map(t => t.merchant || ''),
     babyEvents: babyPlan.remaining_events,
     westLump: west?.schedule.lump_sum_month && west.schedule.lump_sum_amount > 0

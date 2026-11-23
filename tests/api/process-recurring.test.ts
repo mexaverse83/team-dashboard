@@ -36,6 +36,10 @@ vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ rpc: state.rpc,
   return chain
 } }) }))
 vi.mock('@/lib/finance-api-auth', () => ({ authorizeFinanceRequest: async () => state.auth }))
+const fx = vi.hoisted(() => ({ rate: 18.44 as number | null, calls: 0 }))
+vi.mock('@/lib/stock-prices', () => ({
+  fetchUsdMxn: async () => { fx.calls++; return fx.rate ? { rate: fx.rate, source: 'yahoo' } : null },
+}))
 import { GET, POST } from '@/app/api/finance/process-recurring/route'
 
 beforeEach(() => {
@@ -46,6 +50,7 @@ beforeEach(() => {
   state.rpc.mockReset().mockResolvedValue({ data: null, error: null })
   state.upsertResult = null; state.insertResult = null; state.updateResult = null
   state.auth = { ok: true, method: 'api-key' }
+  fx.rate = 18.44; fx.calls = 0
   vi.useFakeTimers(); vi.setSystemTime(new Date('2026-09-08T15:00:00Z'))
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs() })
@@ -237,5 +242,102 @@ describe('idempotency and income', () => {
     state.auth = { ok: true, method: 'user' }
     const response = await GET(new NextRequest('http://localhost/api/finance/process-recurring'))
     expect(response.status).toBe(405)
+  })
+})
+
+describe('recurring income schedule and USD', () => {
+  const usdRow = { id: 'usd', name: 'Nexaminds Salary (USD)', amount: 7500, currency: 'USD', owner: 'bernardo', category: 'salary', recurrence: 'monthly', day_of_month: 1, active: true, start_date: '2026-09-01', end_date: null }
+  const incomeRow = (row: Row) => { state.tables.finance_recurring_income = [row] }
+
+  it('posts a USD row in USD with amount_mxn at the live rate and names the rate', async () => {
+    incomeRow(usdRow)
+    const body = await (await process()).json()
+    expect(txUpserts()).toEqual([expect.objectContaining({
+      type: 'income', amount: 7500, currency: 'USD', amount_mxn: 138300, merchant: 'Nexaminds Salary (USD)',
+      transaction_date: '2026-09-01', recurring_income_id: 'usd', owner: 'Bernardo', source: 'recurring_income',
+      description: expect.stringContaining('US$7,500 @ 18.44'),
+    })])
+    expect(body.results.income).toBe(1)
+    expect(fx.calls).toBe(1)
+  })
+
+  it('rounds amount_mxn to cents', async () => {
+    fx.rate = 18.43217
+    incomeRow({ ...usdRow, amount: 7500.5 })
+    await process()
+    expect(txUpserts()[0]).toMatchObject({ amount: 7500.5, amount_mxn: Math.round(7500.5 * 18.43217 * 100) / 100 })
+  })
+
+  it('never posts a guessed conversion: no rate → no post, a warning, retried next run', async () => {
+    fx.rate = null
+    incomeRow(usdRow)
+    const response = await process()
+    const body = await response.json()
+    expect(txUpserts()).toEqual([])
+    expect(state.insert.mock.calls.some(([t]) => t === 'finance_transactions')).toBe(false)
+    expect(response.status).toBe(200)
+    expect(body.item_warnings).toEqual([{ item: 'Recurring income Nexaminds Salary (USD)', message: expect.stringMatching(/no live USD\/MXN rate/) }])
+    expect(state.insert.mock.calls.find(([t]) => t === 'finance_automation_runs')?.[1]).toMatchObject({ job: 'process-recurring', status: 'warning' })
+  })
+
+  it('posts an MXN row as MXN without fetching a rate', async () => {
+    incomeRow({ ...usdRow, id: 'mxn', name: 'Nexaminds Salary', amount: 120000, currency: 'MXN', start_date: null })
+    await process()
+    expect(txUpserts()[0]).toMatchObject({ amount: 120000, currency: 'MXN', amount_mxn: 120000, description: 'Auto: Nexaminds Salary (salary)' })
+    expect(fx.calls).toBe(0)
+  })
+
+  it('treats a row without a currency column (pre-migration) as MXN', async () => {
+    const legacy = Object.fromEntries(Object.entries(usdRow).filter(([k]) => k !== 'currency' && k !== 'end_date'))
+    incomeRow({ ...legacy, amount: 120000 })
+    await process()
+    expect(txUpserts()[0]).toMatchObject({ amount: 120000, currency: 'MXN', amount_mxn: 120000 })
+  })
+
+  it('skips a row after its end_date', async () => {
+    incomeRow({ ...usdRow, currency: 'MXN', start_date: null, end_date: '2026-08-31' })
+    await process()
+    expect(txUpserts()).toEqual([])
+  })
+
+  it('still posts in the month its end_date falls in, on or before the end', async () => {
+    incomeRow({ ...usdRow, currency: 'MXN', start_date: null, end_date: '2026-09-30' })
+    await process()
+    expect(txUpserts()).toHaveLength(1)
+  })
+
+  it('skips a row before its start_date, including a pay day earlier in the start month', async () => {
+    incomeRow({ ...usdRow, start_date: '2026-10-01' })
+    await process()
+    incomeRow({ ...usdRow, start_date: '2026-09-05' }) // pays on the 1st: first payment is October
+    await process()
+    expect(txUpserts()).toEqual([])
+    expect(fx.calls).toBe(0)
+  })
+
+  it('the MXN → USD switch posts exactly one salary per month', async () => {
+    state.tables.finance_recurring_income = [
+      { ...usdRow, id: 'mxn', name: 'Nexaminds Salary', amount: 120000, currency: 'MXN', start_date: null, end_date: '2026-08-31' },
+      usdRow,
+    ]
+    await process()
+    expect(txUpserts().map(r => r.recurring_income_id)).toEqual(['usd'])
+  })
+
+  it('is idempotent: a USD salary already posted this month is not posted again', async () => {
+    incomeRow(usdRow)
+    state.tables.finance_transactions = [{ id: 'posted', source: 'recurring_income', merchant: 'Nexaminds Salary (USD)', transaction_date: '2026-09-01' }]
+    const body = await (await process()).json()
+    expect(txUpserts()).toEqual([])
+    expect(body.results.income).toBe(0)
+    expect(fx.calls).toBe(0)
+  })
+
+  it('a duplicate that loses the race to the unique index is ignored', async () => {
+    incomeRow(usdRow)
+    state.upsertResult = (table) => table === 'finance_transactions' ? { data: [], error: null } : { data: [{}], error: null }
+    const body = await (await process()).json()
+    expect(body.results.income).toBe(0)
+    expect(body.results.duplicates_ignored).toBe(1)
   })
 })

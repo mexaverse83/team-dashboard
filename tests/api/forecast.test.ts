@@ -17,6 +17,7 @@ vi.mock('@/lib/supabase-admin', () => {
   }
 })
 vi.mock('@/lib/finance-api-auth', () => ({ authorizeFinanceRequest: async () => ({ ok: true }) }))
+vi.mock('@/lib/stock-prices', () => ({ fetchUsdMxn: async () => ({ rate: 18.44, source: 'yahoo' }) }))
 import { GET } from '@/app/api/finance/forecast/route'
 
 type Ev = { source_id: string; date: string; type: string; amount_mxn: number; name: string }
@@ -109,5 +110,19 @@ describe('forecast realism (F09, F08)', () => {
     state.tables.finance_income_sources = [{ id: 'agui', name: 'Laura aguinaldo', amount: 37400, frequency: 'yearly' }]
     const data = await forecast(90)
     expect(data.events.filter((e: Ev) => e.source_id === 'agui').map((e: Ev) => e.date)).toEqual(['2026-12-20'])
+  })
+})
+
+describe('the Dec 2026 USD salary switch', () => {
+  beforeEach(() => vi.setSystemTime(new Date('2026-11-23T18:00:00Z')))
+
+  it('pays the USD salary at the live rate from Dec 1 and never the ended 120k', async () => {
+    state.tables.finance_recurring_income = [
+      { id: 'mxn', name: 'Nexaminds Salary', recurrence: 'monthly', day_of_month: 1, amount: 120000, currency: 'MXN', start_date: null, end_date: '2026-11-30', active: true },
+      { id: 'usd', name: 'Nexaminds Salary (USD)', recurrence: 'monthly', day_of_month: 1, amount: 7500, currency: 'USD', start_date: '2026-12-01', end_date: null, active: true },
+    ]
+    const data = await forecast(60)
+    const income = data.events.filter((e: Ev) => e.type === 'recurring_income')
+    expect(income.map((e: Ev) => [e.source_id, e.date, e.amount_mxn])).toEqual([['usd', '2026-12-01', 138300], ['usd', '2027-01-01', 138300]])
   })
 })

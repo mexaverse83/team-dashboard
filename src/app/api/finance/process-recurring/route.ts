@@ -1,7 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
 import { authorizeFinanceRequest } from '@/lib/finance-api-auth'
-import { advanceRecurringDate, dueDateInMonth, msiPendingPeriods, pickCurrentRecurringIncome, shouldPostIncomeSource } from '@/lib/recurring-dates'
+import { advanceRecurringDate, msiPendingPeriods, shouldPostIncomeSource } from '@/lib/recurring-dates'
+import { incomeCurrency, recurringIncomeForMonth, recurringIncomePayDate, roundCents, usdRateNote } from '@/lib/recurring-income'
+import { liveUsdMxn, type IncomeFx } from '@/lib/server/income-fx'
 import { addMonthsKey, mexicoCityDateParts, mexicoCityToday, monthEndKey } from '@/lib/dates'
 import { canonicalOwner, OWNERS } from '@/lib/owners'
 import { paymentMethodFromCard } from '@/lib/payment-methods'
@@ -14,7 +16,9 @@ import { recordRun, triggerFromAuth } from '@/lib/automation/runs'
  * Posts everything that is due, on the household's Mexico City calendar:
  * 1. Subscriptions (finance_recurring) → expense transactions, with catch-up
  * 2. Income sources (finance_income_sources) → income transactions
- * 3. Recurring income (finance_recurring_income) → one row per name per month
+ * 3. Recurring income (finance_recurring_income) → one row per name per month,
+ *    only between start_date and end_date; USD rows post at the live USD/MXN
+ *    rate (amount in USD, amount_mxn converted) or wait for the next run
  * 4. MSI installments → one expense per missed month, atomically with payments_made
  * 5. Budget rollover, then month close for every finished month
  *
@@ -350,9 +354,13 @@ async function processRecurring(req: NextRequest) {
     warn(`Recurring income ${ri.name}`, `recurrence "${ri.recurrence}" is not posted automatically`)
     return false
   })
-  for (const ri of pickCurrentRecurringIncome(monthlyIncome, today)) {
-    const payDate = dueDateInMonth(monthStr, Number(ri.day_of_month) || 1)
-    if (payDate > today || (ri.end_date && String(ri.end_date).slice(0, 10) < payDate)) {
+  // The USD/MXN rate, fetched once and only when a USD row is due today.
+  let usdRate: IncomeFx | null | undefined
+  for (const ri of recurringIncomeForMonth(monthlyIncome, monthStr)) {
+    // recurringIncomeForMonth already drops rows whose pay date falls before
+    // start_date or after end_date (an ended salary never posts again).
+    const payDate = recurringIncomePayDate(ri, monthStr)
+    if (payDate > today) {
       results.skipped++
       continue
     }
@@ -376,14 +384,29 @@ async function processRecurring(req: NextRequest) {
       continue
     }
 
+    const usd = incomeCurrency(ri) === 'USD'
+    let amountMxn = Number(ri.amount)
+    let rateNote = ''
+    if (usd) {
+      if (usdRate === undefined) usdRate = await liveUsdMxn()
+      if (!usdRate) {
+        // Never a guessed conversion: leave it for the next run.
+        warn(`Recurring income ${ri.name}`, 'no live USD/MXN rate — not posted; the next run retries')
+        results.skipped++
+        continue
+      }
+      amountMxn = roundCents(Number(ri.amount) * usdRate.rate)
+      rateNote = ` — ${usdRateNote(Number(ri.amount), usdRate.rate)}`
+    }
+
     const posted = await postTransaction({
       type: 'income',
-      amount: ri.amount,
-      currency: 'MXN',
-      amount_mxn: ri.amount,
+      amount: Number(ri.amount),
+      currency: usd ? 'USD' : 'MXN',
+      amount_mxn: amountMxn,
       category_id: incomeCatId,
       merchant: ri.name,
-      description: `Auto: ${ri.name} (${ri.category})`,
+      description: `Auto: ${ri.name} (${ri.category})${rateNote}`,
       transaction_date: payDate,
       is_recurring: true,
       tags: ['auto-income', 'recurring-income'],

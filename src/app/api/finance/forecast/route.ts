@@ -10,6 +10,8 @@ import { fetchAllRows } from '@/lib/supabase-fetch-all'
 import { ConfigError, configErrorResponse, getAdminClientInfo, withDegradedHeader } from '@/lib/supabase-admin'
 import { hasTag, isWestPayment, txAmount, WINDFALL_TAG, type TxRow } from '@/lib/summary/history'
 import { remainingBabyEvents } from '@/lib/summary/plans'
+import { monthlyRecurringIncomeMxn, recurringIncomeForMonth, recurringIncomeMxn, recurringIncomePayDate } from '@/lib/recurring-income'
+import { incomeUsdMxn } from '@/lib/server/income-fx'
 
 type ForecastEvent = {
   date: string
@@ -99,6 +101,9 @@ export async function GET(req: NextRequest) {
   const categories: Array<{ id: string; name: string }> = categoriesRes.data || []
   const catName = new Map(categories.map(c => [c.id, c.name]))
 
+  // USD salaries count at the live USD/MXN rate (no network call without one).
+  const usdMxn = (await incomeUsdMxn(recurringIncome))?.rate ?? null
+
   const events: ForecastEvent[] = []
 
   // 1. Subscriptions / recurring expenses — walk next_due_date forward to horizon
@@ -114,18 +119,18 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // 2. Recurring income (finance_recurring_income — monthly with day_of_month)
-  for (const ri of recurringIncome) {
-    if (owner && ri.owner && !ownersEqual(ri.owner, owner)) continue
-    if (ri.recurrence !== 'monthly') continue
-    const day = Math.min(Math.max(ri.day_of_month || 1, 1), 31)
-    let cursorMonth = month
-    if (dayInMonth(cursorMonth, day) < today) cursorMonth = addMonthsKey(cursorMonth, 1)
-    for (let safety = 0; safety < 24; safety++, cursorMonth = addMonthsKey(cursorMonth, 1)) {
-      const date = dayInMonth(cursorMonth, day)
-      if (date > horizon) break
-      if (ri.start_date && date < ri.start_date) continue
-      events.push({ date, type: 'recurring_income', amount_mxn: Math.abs(ri.amount), name: ri.name, owner: ri.owner, source_id: ri.id })
+  // 2. Recurring income (finance_recurring_income — monthly with day_of_month),
+  // month by month: only rows paying that month (start_date..end_date), one
+  // per name, USD converted to MXN.
+  for (let cursorMonth = month, safety = 0; `${cursorMonth}-01` <= horizon && safety < 24; cursorMonth = addMonthsKey(cursorMonth, 1), safety++) {
+    for (const ri of recurringIncomeForMonth(recurringIncome, cursorMonth)) {
+      if (owner && ri.owner && !ownersEqual(ri.owner, owner)) continue
+      if (ri.recurrence !== 'monthly') continue
+      const date = recurringIncomePayDate(ri, cursorMonth)
+      if (date < today || date > horizon) continue
+      const amount = recurringIncomeMxn(ri, usdMxn)
+      if (amount === null) continue
+      events.push({ date, type: 'recurring_income', amount_mxn: Math.abs(amount), name: ri.name, owner: ri.owner, source_id: ri.id })
     }
   }
 
@@ -157,10 +162,9 @@ export async function GET(req: NextRequest) {
   // drops real household income nor double-counts configured sources.
   if (!owner) {
     const recurringNames = new Set(recurringIncome.filter(ri => ri.active).map(ri => ri.name))
-    const configuredFromRecurring = recurringIncome.reduce((sum, income) => {
-      const divisor = income.recurrence === 'bimonthly' ? 2 : income.recurrence === 'annual' ? 12 : 1
-      return sum + Math.abs(income.amount || 0) / divisor
-    }, 0)
+    // This month's configured salaries (ended / not-yet-started rows out).
+    const configuredFromRecurring = recurringIncomeForMonth(recurringIncome, month)
+      .reduce((sum, income) => sum + Math.abs(monthlyRecurringIncomeMxn(income, usdMxn) ?? 0), 0)
     const configuredFromSources = incomeSources
       .filter(income => !recurringNames.has(income.name))
       .reduce((sum, income) => sum + Math.abs(income.amount || 0) / (FREQ_DIVISOR[income.frequency] || 1), 0)

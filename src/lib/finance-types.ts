@@ -47,6 +47,10 @@ export interface FinanceRecurringIncome {
   active: boolean
   notes: string | null
   start_date: string | null
+  /** Last day it pays (inclusive); null = open-ended. Missing before the 2026-11 migration. */
+  end_date?: string | null
+  /** 'MXN' unless set; USD rows post at the live USD/MXN rate. Missing before the 2026-11 migration. */
+  currency?: 'MXN' | 'USD'
   created_at: string
   updated_at: string
 }

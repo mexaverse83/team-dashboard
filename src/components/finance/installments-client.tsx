@@ -25,6 +25,7 @@ import { CHART, chartAxisProps, chartTooltipProps } from '@/lib/chart-theme'
 import { dispatchFinanceEvent, FINANCE_EVENTS } from '@/lib/finance-events'
 
 import { inputCls } from '@/lib/form-style'
+import { monthlyRecurringIncomeMxn, recurringIncomeStatus } from '@/lib/recurring-income'
 
 const MSI_PRESETS = [3, 6, 9, 12, 18, 24]
 
@@ -58,8 +59,12 @@ function fmt(n: number): string {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
-type IncomeRow = Pick<FinanceRecurringIncome, 'amount' | 'recurrence' | 'active' | 'start_date'> & { end_date?: string | null }
-const RECURRENCE_DIVISOR: Record<string, number> = { monthly: 1, bimonthly: 2, annual: 12 }
+type IncomeRow = Pick<FinanceRecurringIncome, 'amount' | 'recurrence' | 'active' | 'start_date'> & {
+  end_date?: string | null
+  currency?: string | null
+  /** From the API: monthly MXN (USD at the live rate); null = USD without a rate. */
+  monthly_mxn?: number | null
+}
 const SOURCE_MULTIPLIER: Record<string, number> = { weekly: 4.33, biweekly: 2.17, monthly: 1, quarterly: 1 / 3, yearly: 1 / 12 }
 
 /**
@@ -69,8 +74,8 @@ const SOURCE_MULTIPLIER: Record<string, number> = { weekly: 4.33, biweekly: 2.17
 export function monthlyIncomeFrom(sources: Pick<FinanceIncomeSource, 'amount' | 'frequency'>[], recurring: IncomeRow[], todayKey: string = localDateKey()): number {
   const extras = sources.reduce((s, inc) => s + inc.amount * (SOURCE_MULTIPLIER[inc.frequency] ?? 1), 0)
   const salaries = recurring
-    .filter(r => r.active && (!r.start_date || r.start_date <= todayKey) && (!r.end_date || r.end_date >= todayKey))
-    .reduce((s, r) => s + r.amount / (RECURRENCE_DIVISOR[r.recurrence] || 1), 0)
+    .filter(r => r.active && recurringIncomeStatus(r, todayKey) === 'live')
+    .reduce((s, r) => s + (r.monthly_mxn !== undefined ? (r.monthly_mxn ?? 0) : (monthlyRecurringIncomeMxn(r, null) ?? 0)), 0)
   return extras + salaries
 }
 

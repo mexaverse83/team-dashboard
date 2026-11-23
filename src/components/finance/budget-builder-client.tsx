@@ -24,9 +24,18 @@ import type { FinanceCategory, FinanceTransaction, FinanceBudget, FinanceIncomeS
 
 import { inputCls } from '@/lib/form-style'
 import Link from 'next/link'
+import { monthlyRecurringIncomeMxn, recurringIncomeStatus } from '@/lib/recurring-income'
 
 /** finance_recurring_income: the salaries (source of truth), posted automatically. */
-interface RecurringIncomeRow { id?: string; name?: string; owner?: string; amount: number; recurrence: string; active: boolean; start_date: string | null }
+interface RecurringIncomeRow {
+  id?: string; name?: string; owner?: string; amount: number; recurrence: string; active: boolean; start_date: string | null
+  end_date?: string | null; currency?: string | null
+  /** From the API: monthly MXN (USD at the live rate); null = USD without a rate. */
+  monthly_mxn?: number | null
+}
+
+/** Monthly MXN for a salary row: the API's converted figure, else MXN amount ÷ recurrence. */
+const salaryMonthlyMxn = (r: RecurringIncomeRow) => r.monthly_mxn !== undefined ? (r.monthly_mxn ?? 0) : (monthlyRecurringIncomeMxn(r, null) ?? 0)
 
 const INCOME_ICONS: Record<string, typeof Wallet> = { salary: Briefcase, freelance: Laptop, passive: Moon, side_hustle: Hammer, investment: TrendingUp, other: Wallet }
 const INCOME_COLUMNS = 'id,type,amount_mxn,category_id,transaction_date'
@@ -119,12 +128,11 @@ export default function BudgetBuilderClient() {
   // exist yet. Using a tiny configured-only number blows the ratios up to
   // thousands of percent.
   const configuredIncome = useMemo(() => {
-    const RI_DIVISOR: Record<string, number> = { monthly: 1, bimonthly: 2, annual: 12 }
     const todayStr = localDateKey()
     const sources = incomeSources.filter(s => s.is_active).reduce((sum, s) => sum + toMonthly(s.amount, s.frequency), 0)
     const recurring = recurringIncome
-      .filter(r => r.active && (!r.start_date || r.start_date <= todayStr))
-      .reduce((sum, r) => sum + r.amount / (RI_DIVISOR[r.recurrence] || 1), 0)
+      .filter(r => r.active && recurringIncomeStatus(r, todayStr) === 'live')
+      .reduce((sum, r) => sum + salaryMonthlyMxn(r), 0)
     return sources + recurring
   }, [incomeSources, recurringIncome])
 
@@ -376,8 +384,10 @@ export default function BudgetBuilderClient() {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-fg">{r.name || 'Salary'}</p>
                       <p className="text-xs text-fg-tertiary">
-                        {r.start_date && r.start_date > localDateKey() ? `Starts ${r.start_date.slice(0, 7)} · ` : 'Posts automatically · '}
-                        <MoneyText value={r.amount / ({ monthly: 1, bimonthly: 2, annual: 12 } as Record<string, number>)[r.recurrence] || r.amount} className="text-fg-secondary" />/mo
+                        {recurringIncomeStatus(r, localDateKey()) === 'upcoming' && r.start_date ? `Starts ${r.start_date.slice(0, 7)} · `
+                          : recurringIncomeStatus(r, localDateKey()) === 'ended' && r.end_date ? `Ended ${r.end_date.slice(0, 7)} · ` : 'Posts automatically · '}
+                        {r.currency === 'USD' && <><MoneyText value={r.amount} currency="USD" showCurrency className="text-fg-secondary" /> ≈ </>}
+                        <MoneyText value={salaryMonthlyMxn(r)} className="text-fg-secondary" />/mo
                       </p>
                     </div>
                   </li>

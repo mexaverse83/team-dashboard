@@ -1,3 +1,5 @@
+import { recurringIncomeForMonth, recurringIncomeMxn } from '@/lib/recurring-income'
+
 type IncomeTransaction = {
   transaction_date?: string | null
   amount_mxn?: number | null
@@ -56,6 +58,10 @@ type RecurringIncomeRow = {
   name?: string | null
   amount?: number | null
   recurrence?: string | null
+  currency?: string | null
+  day_of_month?: number | null
+  start_date?: string | null
+  end_date?: string | null
 }
 
 /**
@@ -72,25 +78,35 @@ type RecurringIncomeRow = {
  *
  * With no recurring-income model to consult, falls back to the baseline floor
  * rather than projecting a month with zero income.
+ *
+ * With `month`, only rows whose pay date that month sits between start_date
+ * and end_date count (an ended salary is not still scheduled, a raise that
+ * starts next month is not either). USD rows count at `usdMxn`; without a
+ * rate they are left out rather than guessed.
  */
 export function expectedMonthIncome({
   actualIncome,
   recurringIncome,
   postedMerchants,
   monthlyBaseline,
+  month,
+  usdMxn = null,
 }: {
   actualIncome: number
   recurringIncome: RecurringIncomeRow[]
   postedMerchants: Iterable<string | null | undefined>
   monthlyBaseline: number
+  month?: string
+  usdMxn?: number | null
 }) {
   const posted = new Set(
     [...postedMerchants].map(m => (m || '').trim().toLowerCase()).filter(Boolean),
   )
-  const stillScheduled = recurringIncome
+  const rows = month ? recurringIncomeForMonth(recurringIncome, month) : recurringIncome
+  const stillScheduled = rows
     .filter(row => (row.recurrence || 'monthly') === 'monthly')
     .filter(row => !posted.has(String(row.name || '').trim().toLowerCase()))
-    .reduce((sum, row) => sum + (row.amount || 0), 0)
+    .reduce((sum, row) => sum + (recurringIncomeMxn(row, usdMxn) ?? 0), 0)
 
   const expected = recurringIncome.length > 0
     ? actualIncome + stillScheduled
