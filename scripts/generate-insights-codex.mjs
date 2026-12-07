@@ -180,11 +180,23 @@ async function main() {
     // Fallback without FINANCE_API_KEY: the cache table via the anon key.
     // Live schema: (id, insights_json, generated_at, period_month NOT NULL, expires_at NOT NULL)
     if (API_KEY) {
-      const res = await fetch(`${useProd ? PROD_URL : BASE_URL}/api/finance/insights`, {
-        method: 'POST',
-        headers: { 'x-api-key': API_KEY, 'Content-Type': 'application/json', 'x-automation-trigger': 'codex' },
-        body: JSON.stringify({ insights: valid }),
-      })
+      // The 7:30 run often starts as the PC wakes up, so a network drop
+      // ("fetch failed") must not throw away a finished brief: retry a few times.
+      let res
+      for (let attempt = 1; ; attempt++) {
+        try {
+          res = await fetch(`${useProd ? PROD_URL : BASE_URL}/api/finance/insights`, {
+            method: 'POST',
+            headers: { 'x-api-key': API_KEY, 'Content-Type': 'application/json', 'x-automation-trigger': 'codex' },
+            body: JSON.stringify({ insights: valid }),
+          })
+          if (res.status < 500 || attempt >= 5) break
+        } catch (err) {
+          if (attempt >= 5) throw new Error(`brief upload failed after ${attempt} tries (${err.message}) — raw response saved to ${rawBackup}`)
+        }
+        console.log(`Upload attempt ${attempt} failed; retrying in ${attempt * 30}s ...`)
+        await new Promise(r => setTimeout(r, attempt * 30_000))
+      }
       if (!res.ok) throw new Error(`brief upload failed (${res.status}): ${(await res.text()).slice(0, 300)} — raw response saved to ${rawBackup}`)
     } else {
       const now = new Date()

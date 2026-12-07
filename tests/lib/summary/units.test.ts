@@ -51,6 +51,36 @@ describe('home budgets are cash basis (parity with the Budgets page, documented)
   })
 })
 
+describe('baby purchases in a budgeted category count once', () => {
+  it('a baby-tagged purchase is carried at actuals, not trended past day 7', () => {
+    const base = { type: 'expense', transaction_date: '2026-12-03' }
+    const history = ['2026-09', '2026-10', '2026-11'].map((m, i) => ({ id: `h${i}`, category_id: 'oth', type: 'expense', amount_mxn: 3100, amount: 3100, transaction_date: `${m}-10` }))
+    const build = (tags: string[] | null) => buildBudgetVsActual({
+      budgets: [{ category_id: 'oth', amount: 5000 }],
+      catMap: new Map([['oth', { id: 'oth', name: 'Other' }]]),
+      currentMonthTxs: [
+        // Baby shopping is several mid-size buys, each below the one-off threshold.
+        ...[1200, 1100, 900].map((amount, i) => ({ ...base, id: `baby${i}`, category_id: 'oth', amount_mxn: amount, amount, tags })),
+        { ...base, id: 'misc', category_id: 'oth', amount_mxn: 700, amount: 700, tags: null },
+      ],
+      historyTxs: history,
+      month: '2026-12', dayOfMonth: 7, daysInMonth: 31,
+    })[0]
+    const tagged = build(['baby'])
+    const untagged = build(null)
+    // Tagged: the 3,200 of baby buys lands once; only the 700 of routine spend runs at its pace.
+    expect(tagged.projected_month_total).toBeLessThan(untagged.projected_month_total)
+    const routineOnly = buildBudgetVsActual({
+      budgets: [{ category_id: 'oth', amount: 5000 }],
+      catMap: new Map([['oth', { id: 'oth', name: 'Other' }]]),
+      currentMonthTxs: [{ ...base, id: 'misc', category_id: 'oth', amount_mxn: 700, amount: 700, tags: null }],
+      historyTxs: history,
+      month: '2026-12', dayOfMonth: 7, daysInMonth: 31,
+    })[0]
+    expect(tagged.projected_month_total).toBe(routineOnly.projected_month_total + 3200)
+  })
+})
+
 describe('plan event settlement', () => {
   it("baby events settle on the month's cumulative spend", () => {
     const oct = BABY_PLAN.events.filter(e => e.month === '2026-10')

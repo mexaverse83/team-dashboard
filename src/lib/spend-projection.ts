@@ -40,6 +40,9 @@ export const HISTORY_WINDOW_MONTHS = 3
  */
 export const THIS_MONTH_WEIGHT = 0.6
 
+/** Days over which this month's pace phases in (from 0 to its full weight). */
+export const PACE_RAMP_DAYS = 14
+
 /**
  * One-off charges are counted once, never trended. On 2026-10-07 an $11,100
  * gym payment in "Other" (typical month ≈ $2,500) was read as daily spending
@@ -75,6 +78,7 @@ export type ProjectionBasis =
   | 'history-median'
   | 'budget'
   | 'pace'
+  | 'pace-blended-with-budget'
   | 'pace-blended-with-history'
 
 export type CategoryProjection = {
@@ -125,27 +129,22 @@ export function projectCategoryMonthEnd({
       : finish(budget, 'budget')
   }
 
-  // Variable, early month: a rate off 1-6 days is noise. Prefer observed
-  // history over the budget, which is a plan rather than a measurement.
-  if (dayOfMonth < 7) {
-    return trustHistory ? finish(history.median, 'history-median') : finish(budget, 'budget')
-  }
-
-  // Variable, past day 7: estimate the remaining days directly. Blending this
-  // month's rate with the historical one keeps a single unusual month from
-  // either running away or erasing a consistent habit — and it cuts both ways:
-  // a quiet month projects lower, a category the household reliably overspends
-  // projects higher than its own slow start suggests.
+  // Variable: blend this month's pace with a baseline (the category's own
+  // history, else its budget). This month's say grows gradually over the
+  // first PACE_RAMP_DAYS — a week of spending is weak evidence, and a hard
+  // switch on day 7 once moved projected savings by ~$55k overnight
+  // (2026-12-07, a heavy first week). Blending cuts both ways: a quiet month
+  // projects lower, a category the household reliably overspends higher.
+  const ramp = Math.min(1, Math.max(0, dayOfMonth) / PACE_RAMP_DAYS)
   const routineSpent = Math.max(0, spent - lumpSpent)
   const thisMonthRate = dayOfMonth > 0 ? routineSpent / dayOfMonth : 0
-  const historyRate = trustHistory && daysInMonth > 0 ? history.median / daysInMonth : 0
-  const rate = trustHistory
-    ? THIS_MONTH_WEIGHT * thisMonthRate + (1 - THIS_MONTH_WEIGHT) * historyRate
-    : thisMonthRate
+  const baselineRate = daysInMonth > 0 ? (trustHistory ? history.median : budget) / daysInMonth : 0
+  const weight = (trustHistory ? THIS_MONTH_WEIGHT : 1) * ramp
+  const rate = weight * thisMonthRate + (1 - weight) * baselineRate
   const remainingDays = Math.max(0, daysInMonth - dayOfMonth)
 
   return finish(
     spent + remainingDays * rate,
-    trustHistory ? 'pace-blended-with-history' : 'pace',
+    trustHistory ? 'pace-blended-with-history' : 'pace-blended-with-budget',
   )
 }

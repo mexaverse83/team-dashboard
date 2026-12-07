@@ -1,6 +1,7 @@
 import { CYCLE_MONTHS, cycleWindowSpend, defaultBudgetType, type BudgetType } from '@/lib/finance-utils'
 import { lumpSum, MIN_HISTORY_MONTHS, projectCategoryMonthEnd, summarizeCategoryHistory } from '@/lib/spend-projection'
-import { txAmount, type TxRow } from '@/lib/summary/history'
+import { hasTag, txAmount, type TxRow } from '@/lib/summary/history'
+import { UNTRENDED_TAGS } from '@/lib/summary/projection'
 import type { BudgetVsActualRow } from '@/lib/summary/types'
 
 export interface BudgetRow {
@@ -105,6 +106,11 @@ export function buildBudgetVsActual({
       effectiveBudget,
     )
     const typicalMonth = history.monthsObserved >= MIN_HISTORY_MONTHS ? history.median : effectiveBudget
+    // Plan-driven one-offs (a 'baby' purchase, fertility) and the processor's
+    // once-a-month rows land once: carry them at actuals like a lump, never
+    // trend them, the same rule unbudgeted spending already follows.
+    const categoryTxs = currentMonthTxs.filter(t => t.category_id === b.category_id)
+    const untrendedSpent = categoryTxs.filter(t => hasTag(t, ...UNTRENDED_TAGS)).reduce((sum, t) => sum + txAmount(t), 0)
     const projection = projectCategoryMonthEnd({
       spent,
       budget: effectiveBudget,
@@ -113,7 +119,7 @@ export function buildBudgetVsActual({
       dayOfMonth,
       daysInMonth,
       history,
-      lumpSpent: lumpSum(currentMonthTxs.filter(t => t.category_id === b.category_id).map(txAmount), typicalMonth),
+      lumpSpent: lumpSum(categoryTxs.filter(t => !hasTag(t, ...UNTRENDED_TAGS)).map(txAmount), typicalMonth) + untrendedSpent,
     })
 
     return {

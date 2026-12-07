@@ -127,15 +127,15 @@ describe('projectCategoryMonthEnd', () => {
     expect(result.projected).toBeGreaterThan(Math.round(8_920 / 26 * 31))
   })
 
-  it('falls back to pure pace without enough history', () => {
+  it('runs at pure pace late in the month without enough history', () => {
     const result = projectCategoryMonthEnd({
       spent: 10_880, budget: 15_000, isFixed: false, isNonMonthly: false, ...LATE_JULY,
       history: summarizeCategoryHistory([11_309, 15_577], 15_000),
     })
 
-    // Identical to the old formula: spent / day * daysInMonth.
+    // Past the ramp, identical to the old formula: spent / day * daysInMonth.
     expect(result.projected).toBe(Math.round(10_880 / 26 * 31))
-    expect(result.basis).toBe('pace')
+    expect(result.basis).toBe('pace-blended-with-budget')
     expect(MIN_HISTORY_MONTHS).toBe(3)
   })
 
@@ -146,8 +146,24 @@ describe('projectCategoryMonthEnd', () => {
       history: summarizeCategoryHistory([11_309, 15_577, 9_537], 15_000),
     })
 
-    expect(result.projected).toBe(11_309)
-    expect(result.basis).toBe('history-median')
+    // Day 4: this month's pace has ~17% say, so the usual month dominates.
+    expect(result.projected).toBeGreaterThan(10_000)
+    expect(result.projected).toBeLessThan(11_309)
+    expect(result.basis).toBe('pace-blended-with-history')
+  })
+
+  it('has no cliff on day 7: the pace phases in a little each day', () => {
+    const history = summarizeCategoryHistory([5_057, 4_800, 5_300], 5_500)
+    // Transport, Dec 2026: a road trip front-loads $4,303 into the first week.
+    const at = (dayOfMonth: number, spent: number) => projectCategoryMonthEnd({
+      spent, budget: 5_500, isFixed: false, isNonMonthly: false, dayOfMonth, daysInMonth: 31, history,
+    }).projected
+    const day6 = at(6, 4_303)
+    const day7 = at(7, 4_303)
+    expect(Math.abs(day7 - day6)).toBeLessThan(1_000)
+    // Day 7 under the old hard switch: 4,303 + 24 × (0.6 × 615 + 0.4 × 163) ≈ 14,735.
+    // Now this month's pace has 30% say: 4,303 + 24 × (0.3 × 615 + 0.7 × 163) ≈ 11,470.
+    expect(day7).toBe(11_470)
   })
 
   it('uses the budget early in the month with no history', () => {
@@ -156,8 +172,10 @@ describe('projectCategoryMonthEnd', () => {
       dayOfMonth: 4, daysInMonth: 31, history: null,
     })
 
-    expect(result.projected).toBe(15_000)
-    expect(result.basis).toBe('budget')
+    // Between the slow start's pace (~9,300) and the budget (15,000), nearer the budget.
+    expect(result.projected).toBeGreaterThan(12_000)
+    expect(result.projected).toBeLessThan(15_000)
+    expect(result.basis).toBe('pace-blended-with-budget')
   })
 
   it('expects nothing more on the last day of the month', () => {
@@ -190,7 +208,8 @@ describe('one-off charges', () => {
       dayOfMonth: 7, daysInMonth: 31, history, lumpSpent: 11_100,
     })
 
-    expect(trended.projected).toBeGreaterThan(40_000)
+    // Trending the $11,100 charge still inflates the month (the pace has 30% say on day 7)…
+    expect(trended.projected).toBeGreaterThan(withLump.projected + 10_000)
     // $11,100 once + routine $2,316 trended with history over 24 days
     expect(withLump.projected).toBeGreaterThan(17_000)
     expect(withLump.projected).toBeLessThan(20_000)

@@ -1,4 +1,3 @@
-import { lumpSum } from '@/lib/spend-projection'
 import { buildFertilityCutRecommendations, type CutCandidate } from '@/lib/fertility-plan'
 import { BABY_PLAN_TAG } from '@/lib/baby-plan'
 import { hasTag, txAmount, type TxRow } from '@/lib/summary/history'
@@ -16,11 +15,15 @@ export const UNTRENDED_TAGS = ['fertility', BABY_PLAN_TAG, 'auto-recurring', 'au
 
 /** Month-end spend: per-category projections plus unbudgeted spend and still-owed plan events. */
 export function projectMonthSpend({
-  budgetVsActual, currentMonthTxs, budgetedCategoryIds, dayOfMonth, daysInMonth, treatmentDue, babyDue,
+  budgetVsActual, currentMonthTxs, historyTxs = [], budgetedCategoryIds, month, dayOfMonth, daysInMonth, treatmentDue, babyDue,
 }: {
   budgetVsActual: BudgetVsActualRow[]
   currentMonthTxs: TxRow[]
+  /** Earlier months' expenses (savings moves already dropped): the usual month per unbudgeted category. */
+  historyTxs?: TxRow[]
   budgetedCategoryIds: Set<string>
+  /** YYYY-MM of the current month. */
+  month: string
   dayOfMonth: number
   daysInMonth: number
   treatmentDue: number
@@ -28,21 +31,59 @@ export function projectMonthSpend({
 }) {
   const totalSpent = currentMonthTxs.reduce((s, t) => s + txAmount(t), 0)
   const projectedBudgeted = budgetVsActual.reduce((s, b) => s + b.projected_month_total, 0)
-  const budgetedSpent = budgetVsActual.reduce((s, b) => s + b.spent, 0)
-  const unbudgetedSpent = Math.max(0, Math.round(totalSpent) - budgetedSpent)
   const unbudgeted = currentMonthTxs.filter(t => !budgetedCategoryIds.has(t.category_id || ''))
   const atActuals = Math.round(unbudgeted.filter(t => hasTag(t, ...UNTRENDED_TAGS)).reduce((s, t) => s + txAmount(t), 0))
-  // One-off charges (a $2,800 baby purchase) land once; only routine
-  // unbudgeted spending runs at its daily pace past day 7.
-  const lumps = lumpSum(unbudgeted.filter(t => !hasTag(t, ...UNTRENDED_TAGS)).map(txAmount), 0)
-  const trended = Math.max(0, unbudgetedSpent - atActuals - lumps)
-  const pastDay7 = dayOfMonth >= 7
-  const projectedUnbudgeted = (pastDay7 && dayOfMonth > 0 ? Math.round(trended / dayOfMonth * daysInMonth) : trended) + lumps
+  const projectedUnbudgeted = projectUnbudgeted({
+    currentMonthTxs: unbudgeted.filter(t => !hasTag(t, ...UNTRENDED_TAGS)),
+    historyTxs: historyTxs.filter(t => !budgetedCategoryIds.has(t.category_id || '') && !hasTag(t, ...UNTRENDED_TAGS)),
+    month, dayOfMonth, daysInMonth,
+  })
   return {
     total_spent: Math.round(totalSpent),
     projected_spend: Math.round(projectedBudgeted + projectedUnbudgeted + atActuals + treatmentDue + babyDue),
-    past_day_7: pastDay7,
   }
+}
+
+/**
+ * Categories with no budget (Shopping, Gifts, Health…) are often seasonal or
+ * lumpy, not daily habits, so they are never extrapolated from this month's
+ * pace: a heavy shopping week (Dec 2026) read ×31/7 invented ~$38k of
+ * spending. Each category counts what it has spent, plus what is left of its
+ * usual month (median of the last 3 complete months) for the days remaining:
+ *   spent + min(usual × daysLeft / daysInMonth, max(0, usual − spent)).
+ * Spent above the usual month → counted at actuals; a regular bill that
+ * hasn't posted yet is still expected, shrinking as the month runs out.
+ */
+export function projectUnbudgeted({
+  currentMonthTxs, historyTxs, month, dayOfMonth, daysInMonth,
+}: {
+  currentMonthTxs: TxRow[]
+  historyTxs: TxRow[]
+  month: string
+  dayOfMonth: number
+  daysInMonth: number
+}): number {
+  const key = (t: TxRow) => t.category_id || ''
+  const spentBy = new Map<string, number>()
+  for (const t of currentMonthTxs) spentBy.set(key(t), (spentBy.get(key(t)) || 0) + txAmount(t))
+  const months = [-3, -2, -1].map(i => addMonthsKey(month, i))
+  const historyBy = new Map<string, Map<string, number>>()
+  for (const t of historyTxs) {
+    const m = String(t.transaction_date || '').slice(0, 7)
+    if (!months.includes(m)) continue
+    const byMonth = historyBy.get(key(t)) ?? new Map(months.map(x => [x, 0]))
+    byMonth.set(m, (byMonth.get(m) || 0) + txAmount(t))
+    historyBy.set(key(t), byMonth)
+  }
+  const daysLeft = Math.max(0, daysInMonth - dayOfMonth)
+  let total = 0
+  for (const category of new Set([...spentBy.keys(), ...historyBy.keys()])) {
+    const spent = spentBy.get(category) || 0
+    const usual = median([...(historyBy.get(category)?.values() ?? [])])
+    const remaining = daysInMonth > 0 ? Math.min(usual * daysLeft / daysInMonth, Math.max(0, usual - spent)) : 0
+    total += spent + remaining
+  }
+  return Math.round(total)
 }
 
 /**

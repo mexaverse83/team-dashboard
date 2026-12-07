@@ -284,8 +284,9 @@ export async function buildSummary(
   const spendProjection = projectMonthSpend({
     budgetVsActual,
     currentMonthTxs: monthExpenses,
+    historyTxs: historyExpenses.filter(t => !isSavingsMove(t)),
     budgetedCategoryIds: new Set(activeBudgets.map(b => b.category_id)),
-    dayOfMonth, daysInMonth, treatmentDue, babyDue,
+    month, dayOfMonth, daysInMonth, treatmentDue, babyDue,
   })
   const unbudgeted = unbudgetedRoutine({
     historyTxs: historyExpenses.filter(t => !isSavingsMove(t)),
@@ -473,9 +474,7 @@ export async function buildSummary(
       unbudgeted_spent: unbudgeted.spent,
       unbudgeted_spent_today: unbudgeted.spent_today,
       projected_savings: projectedMonthSavings,
-      method: spendProjection.past_day_7
-        ? 'per-category pace blended with recent-month medians'
-        : 'history-anchored (pace stabilizes after day 7)',
+      method: 'budgeted categories: pace phased in over 14 days, blended with recent-month medians; unbudgeted categories: spent plus the rest of their usual month, never extrapolated',
     },
     goal_funding: {
       total_monthly_needed: goalsBuild.total_monthly_needed,
