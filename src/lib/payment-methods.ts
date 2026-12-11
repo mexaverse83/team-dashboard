@@ -4,6 +4,7 @@
 // that statement) and payment is due on the 29th of the same month. So a
 // purchase on Sep 5 is paid Sep 29; a purchase on Sep 12 is paid Oct 29.
 
+import { daysInMonth, isValidDateKey } from '@/lib/dates'
 import { OWNERS, ownersEqual } from '@/lib/owners'
 
 export const PAYMENT_METHODS = [
@@ -47,7 +48,7 @@ function key(year: number, month: number, day: number): string {
   // month is 1-based; normalize overflow/underflow across years
   const y = year + Math.floor((month - 1) / 12)
   const m = ((month - 1) % 12 + 12) % 12 + 1
-  return `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  return `${y}-${String(m).padStart(2, '0')}-${String(Math.min(day, daysInMonth(y, m))).padStart(2, '0')}`
 }
 
 function cycleForCutMonth(year: number, month: number): StatementCycle {
@@ -86,6 +87,7 @@ export interface CycleTransaction {
   transaction_date: string
   owner: string | null
   payment_method?: string | null
+  tags?: string[] | null
 }
 
 export interface CycleSummary {
@@ -104,8 +106,11 @@ export function summarizeCycle(
   cycle: StatementCycle,
   method: PaymentMethod = 'bbva_infinite',
 ): CycleSummary {
-  const inCycle = transactions.filter(t =>
-    t.payment_method === method && t.transaction_date >= cycle.start && t.transaction_date <= cycle.cut)
+  const inCycle = transactions.filter(t => {
+    const posted = t.tags?.find(tag => tag.startsWith('posted:'))?.slice(7)
+    const date = posted && isValidDateKey(posted) ? posted : t.transaction_date
+    return t.payment_method === method && date >= cycle.start && date <= cycle.cut
+  })
   const totals = new Map<string, number>(OWNERS.map(o => [o, 0]))
   for (const t of inCycle) {
     const owner = OWNERS.find(o => ownersEqual(o, t.owner)) ?? 'Unassigned'

@@ -4,12 +4,12 @@
 @source "../";
 
 :root {
-  /* Wolff Midnight — deep navy surfaces with high-signal semantic colour. */
-  --background: 224 38% 6%;
+  /* Charcoal surfaces with emerald accents. */
+  --background: 170 14% 6%;
   --foreground: 214 28% 94%;
-  --card: 222 31% 10%;
+  --card: 168 10% 10%;
   --card-foreground: 214 28% 94%;
-  --popover: 222 31% 10%;
+  --popover: 168 10% 10%;
   --popover-foreground: 214 28% 94%;
   --primary: 151 68% 45%;
   --primary-foreground: 224 45% 6%;
@@ -21,7 +21,7 @@
   --accent-foreground: 214 25% 94%;
   --destructive: 354 78% 58%;
   --destructive-foreground: 0 0% 100%;
-  --border: 219 20% 21%;
+  --border: 168 8% 21%;
   --input: 219 20% 24%;
   --ring: 211 90% 62%;
   --radius: 0.875rem;
@@ -37,12 +37,12 @@
   --orange: 26 94% 58%;
 
   --text-primary: 214 28% 94%;
-  --text-secondary: 215 16% 70%;
+  --text-secondary: 158 7% 73%;
   /* Raised from 53% L for ≥4.5:1 on --bg-elevated (MOB-10). */
-  --text-tertiary: 216 14% 62%;
+  --text-tertiary: 158 5% 64%;
 
-  --bg-base: 224 38% 6%;
-  --bg-surface: 222 31% 10%;
+  --bg-base: 170 14% 6%;
+  --bg-surface: 168 10% 10%;
   --bg-elevated: 220 25% 16%;
   --border-subtle: 220 20% 17%;
 
@@ -60,9 +60,9 @@
      Wolff Midnight palette above; [data-theme='light'] redefines them.
      Tailwind names live in the @theme inline block below
      (bg-surface, text-fg-secondary, text-positive, text-owner-a, …). */
-  --surface: 222 31% 10%;
-  --surface-2: 221 25% 14%;
-  --surface-3: 220 24% 19%;
+  --surface: 168 10% 10%;
+  --surface-2: 168 9% 14%;
+  --surface-3: 168 7% 19%;
   --border-strong: 219 18% 30%;
   --chart-grid: 220 20% 17%;
   --shadow-color: 228 80% 2%;
@@ -85,7 +85,7 @@
   --cat-7: 48 85% 58%;
   --cat-8: 290 45% 68%;
   /* Primary action: dark text on mint (8:1) instead of white on emerald-600 (3.8:1), MOB-10. */
-  --btn-primary-bg: 153 70% 52%;
+  --btn-primary-bg: 157 70% 60%;
   --btn-primary-bg-hover: 153 75% 60%;
   --btn-primary-fg: 224 40% 8%;
   /* Finger-sized floor for mobile controls (Apple HIG 44pt), MOB-09. */
@@ -96,23 +96,23 @@
 
 /* ── Light theme (opt-in via <ThemeToggle/>; Dark stays the default, NU-1) ── */
 :root[data-theme='light'] {
-  --background: 220 20% 98%;
-  --foreground: 222 30% 12%;
+  --background: 48 22% 96%;
+  --foreground: 163 25% 12%;
   --card: 0 0% 100%;
-  --card-foreground: 222 30% 12%;
+  --card-foreground: 163 25% 12%;
   --popover: 0 0% 100%;
-  --popover-foreground: 222 30% 12%;
+  --popover-foreground: 163 25% 12%;
   --primary: 158 64% 32%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 220 16% 96%;
-  --secondary-foreground: 222 30% 12%;
+  --secondary: 50 18% 94%;
+  --secondary-foreground: 163 25% 12%;
   --muted: 220 16% 94%;
-  --muted-foreground: 220 10% 38%;
+  --muted-foreground: 164 9% 34%;
   --accent: 220 16% 94%;
-  --accent-foreground: 222 30% 12%;
+  --accent-foreground: 163 25% 12%;
   --destructive: 356 70% 48%;
   --destructive-foreground: 0 0% 100%;
-  --border: 220 14% 90%;
+  --border: 50 10% 87%;
   --input: 220 12% 82%;
   --ring: 158 64% 40%;
   --brand: 158 64% 34%;
@@ -123,12 +123,12 @@
   --danger: 356 70% 48%;
   --info: 190 80% 28%; /* ≥5:1 on white and --info-bg */
   --orange: 24 85% 44%;
-  --text-primary: 222 30% 12%;
-  --text-secondary: 220 10% 38%;
-  --text-tertiary: 220 8% 45%;
-  --bg-base: 220 20% 98%;
+  --text-primary: 163 25% 12%;
+  --text-secondary: 164 9% 34%;
+  --text-tertiary: 164 7% 40%;
+  --bg-base: 48 22% 96%;
   --bg-surface: 0 0% 100%;
-  --bg-elevated: 220 16% 96%;
+  --bg-elevated: 50 18% 94%;
   --border-subtle: 220 14% 92%;
   --shadow-elevate: 0 1px 2px hsl(220 40% 20% / 0.06), 0 4px 16px -8px hsl(220 40% 20% / 0.1);
   --chart-1: 152 60% 36%;
@@ -138,8 +138,8 @@
   --chart-5: 38 90% 45%;
   --chart-6: 356 70% 48%;
   --surface: 0 0% 100%;
-  --surface-2: 220 16% 96%;
-  --surface-3: 220 14% 93%;
+  --surface-2: 50 18% 94%;
+  --surface-3: 50 14% 91%;
   --border-strong: 220 12% 82%;
   --chart-grid: 220 14% 92%;
   --shadow-color: 220 40% 20%;
@@ -205,9 +205,9 @@
 
 /* Type floor tokens (MOB-11): text-micro = 11px metadata, text-label = 12px actionable labels. */
 @theme {
-  --text-micro: 0.6875rem;
+  --text-micro: 0.75rem;
   --text-micro--line-height: 1rem;
-  --text-label: 0.75rem;
+  --text-label: 0.8125rem;
   --text-label--line-height: 1rem;
   --animate-fade-up: fade-up 0.25s ease-out both;
 
@@ -650,3 +650,39 @@ input, textarea, select {
 [data-theme='light'] .finance-app .btn-primary.text-white,
 [data-theme='light'] .finance-app .bg-emerald-600.text-white,
 [data-theme='light'] .finance-app .bg-emerald-500.text-white { color: hsl(0 0% 100%); }
+
+/* The shell, dashboard and planner share the household palette. */
+body.finance-app .app-sidebar, body.finance-app .mobile-masthead, body.finance-app .mobile-dock {
+  background: hsl(var(--surface));
+  color: hsl(var(--foreground));
+  border-color: hsl(var(--border));
+  box-shadow: none;
+}
+body.finance-app .sidebar-link, body.finance-app .sidebar-link svg,
+body.finance-app .sidebar-group-label, body.finance-app .sidebar-search { color: hsl(var(--text-secondary)); }
+body.finance-app .sidebar-search { background: hsl(var(--surface-2)); border-color: hsl(var(--border)); }
+body.finance-app .sidebar-link:hover { background: hsl(var(--surface-2)); color: hsl(var(--foreground)); }
+body.finance-app .sidebar-link-active, body.finance-app .sidebar-link-active svg {
+  color: hsl(var(--primary));
+  background: hsl(var(--primary) / .10);
+  box-shadow: none;
+  font-weight: 600;
+}
+body.finance-app .sidebar-link-active svg { background: none; }
+body.finance-app .sidebar-footer { border-color:hsl(var(--border)); }
+.finance-app [data-variant="default"] { border-radius: 1.125rem; }
+.spend-hero {
+  background: radial-gradient(ellipse at 90% 20%, hsl(var(--primary) / .15), transparent 70%), hsl(var(--surface));
+}
+.plan-field { display:flex; flex-direction:column; gap:.375rem; min-width:0; font-size:.8125rem; color:hsl(var(--text-secondary)); }
+.plan-field :is(input,select,textarea) {
+  width:100%; min-width:0; min-height:44px; border:1px solid hsl(var(--border-strong)); border-radius:.75rem;
+  background:hsl(var(--surface)); padding:.55rem .75rem; color:hsl(var(--foreground)); font-size:1rem;
+}
+.plan-field :is(input,select,textarea):focus-visible { outline:2px solid hsl(var(--primary)); outline-offset:2px; }
+.plan-row { display:flex; align-items:center; justify-content:space-between; gap:.75rem; min-height:48px; font-size:.875rem; }
+.plan-row > :first-child { min-width:0; overflow-wrap:anywhere; }
+.plan-row > :last-child { font-variant-numeric:tabular-nums; text-align:right; }
+.plan-row + .plan-row { border-top:1px solid hsl(var(--border)); }
+.plan-row:hover:is(a,button) { color:hsl(var(--primary)); }
+.privacy-on .plan-field input[type=number]:not(:focus) { filter:blur(6px); }

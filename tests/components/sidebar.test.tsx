@@ -23,12 +23,12 @@ describe('Sidebar', () => {
   it('groups the nav as Home / Activity / Plan / Wealth / Mona with a More group', () => {
     expect(primaryFinanceSections.map(s => s.label)).toEqual(['Activity', 'Plan', 'Wealth', 'Mona'])
     expect(Object.fromEntries(primaryFinanceSections.map(s => [s.label, s.items.map(i => i.label)]))).toEqual({
-      Activity: ['Transactions', 'Budgets', 'Subscriptions', 'MSI Installments', 'Income'],
-      Plan: ['Goals', 'Family & Baby', 'Emergency Fund'],
-      Wealth: ['Investments', 'Debt Planner', 'Reports'],
+      Activity: ['Transactions', 'Reports'],
+      Plan: ['Household plan', 'Budgets', 'Subscriptions', 'MSI Installments', 'Income', 'Goals', 'Family & Baby', 'Emergency Fund'],
+      Wealth: ['Balance sheet', 'Investments', 'Debt Planner'],
       Mona: ['Ask Mona', 'Daily Brief'],
     })
-    expect(moreFinanceSection.items.map(i => i.label)).toEqual(['Spending Audit', 'Auto Rules', 'Budget Builder'])
+    expect(moreFinanceSection.items.map(i => i.label)).toEqual(['Settings', 'Spending Audit', 'Auto Rules', 'Budget Builder'])
     render(<Sidebar />)
     for (const label of ['Activity', 'Plan', 'Wealth', 'Mona', 'More']) expect(within(desktopNav()).getByText(label)).toBeInTheDocument()
   })
@@ -68,7 +68,7 @@ describe('Sidebar', () => {
   it('mobile masthead shows the page name with 44px controls', () => {
     const { container } = render(<Sidebar />)
     const masthead = container.querySelector('header.mobile-masthead')!
-    expect(masthead.textContent).toContain('Home')
+    expect(masthead.textContent).toContain('Today')
     const buttons = [...masthead.querySelectorAll('button')]
     // The automation status pill is text-width but keeps the 44px tap height.
     const status = buttons.find(b => b.closest('[class*="inline-block"]') && b.getAttribute('aria-controls') && !b.getAttribute('aria-label')?.includes('navigation'))
@@ -92,18 +92,18 @@ describe('Sidebar', () => {
     expect(screen.getByRole('radiogroup', { name: 'Theme' })).toBeInTheDocument()
   })
 
-  it('mobile dock: Home, Activity, Mona, Goals and More, with 12px labels and an active indicator', () => {
+  it('mobile dock: Today, Activity, Plan and Wealth, with 12px labels and an active indicator', () => {
     render(<Sidebar />)
     const dock = screen.getByRole('navigation', { name: 'Quick finance navigation' })
-    expect([...dock.querySelectorAll('a')].map(a => a.textContent)).toEqual(['Home', 'Activity', 'Mona', 'Goals'])
-    expect(within(dock).getByRole('button', { name: 'Open all finance tools' })).toHaveTextContent('More')
+    expect([...dock.querySelectorAll('a')].map(a => a.textContent)).toEqual(['Today', 'Activity', 'Plan', 'Wealth'])
+    expect(within(dock).getAllByRole('button')).toHaveLength(1)
     expect(dock.querySelector('a span.text-label')).toBeInTheDocument()
     expect(within(dock).getByTestId('dock-active-indicator')).toBeInTheDocument()
   })
 
   it('marks the current destination for assistive technology', () => {
     render(<Sidebar />)
-    const homeLinks = screen.getAllByRole('link', { name: 'Home' })
+    const homeLinks = screen.getAllByRole('link', { name: 'Today' })
     expect(homeLinks.every(link => link.getAttribute('aria-current') === 'page')).toBe(true)
   })
 
@@ -137,7 +137,7 @@ describe('Sidebar', () => {
   it('shows household branding', () => {
     render(<Sidebar />)
     expect(screen.getByText('Bernardo + Laura', { selector: 'h2' })).toBeInTheDocument()
-    expect(screen.getByText('v2.2 · Mona Finance')).toBeInTheDocument()
+    expect(screen.getByRole('link',{name:'Settings'})).toHaveAttribute('href','/finance/settings')
   })
 
   it('hides on the login page', () => {
@@ -150,7 +150,7 @@ describe('Sidebar', () => {
     render(<Sidebar />)
     const dock = screen.getByRole('navigation', { name: 'Quick finance navigation' })
     const add = within(dock).getByRole('button', { name: 'Add transaction' })
-    // Centre-left slot: Home, Activity, Add, Mona, Plan, More.
+    // Centre-left slot: Today, Activity, Add, Plan, Wealth.
     expect([...dock.children].indexOf(add)).toBe(2)
     fireEvent.click(add)
     expect(nav.push).toHaveBeenCalledWith('/finance/transactions?add=1')
@@ -169,7 +169,7 @@ describe('Sidebar', () => {
 
   it('layers the open mobile menu above page content', () => {
     render(<Sidebar />)
-    fireEvent.click(screen.getByRole('button', { name: 'Open finance navigation' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open all finance tools' }))
     expect(document.getElementById('finance-mobile-menu')?.parentElement).toHaveClass('z-[45]')
   })
 })

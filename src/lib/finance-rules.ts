@@ -1,6 +1,8 @@
 // Auto-categorization rules engine — applied client-side before transaction insert
 // Mirrors finance_rules table.
 
+import { ownersEqual } from './owners'
+
 export interface FinanceRule {
   id: string
   merchant_pattern: string
@@ -57,7 +59,7 @@ export function applyRules(rules: FinanceRule[], input: TransactionInput): RuleA
     if (!matchesMerchant(r, input.merchant)) continue
     if (r.amount_min != null && input.amount_mxn < r.amount_min) continue
     if (r.amount_max != null && input.amount_mxn > r.amount_max) continue
-    if (r.owner && input.owner && r.owner !== input.owner) continue
+    if (r.owner && input.owner && !ownersEqual(r.owner,input.owner)) continue
     if (!r.category_id) continue
     return { category_id: r.category_id, tags: r.tags || [], rule_id: r.id }
   }

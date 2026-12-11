@@ -4,7 +4,8 @@ import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, CreditCard } from 'lucide-react'
 import { GlassCard } from '@/components/ui/glass-card'
 import { getOwnerColor } from '@/lib/owners'
-import { localDateKey } from '@/lib/transaction-entry'
+import { mexicoCityToday, diffDaysKey } from '@/lib/dates'
+import { formatMoney } from '@/lib/format'
 import { bbvaCycleToPay, shiftCycle, summarizeCycle, type CycleTransaction } from '@/lib/payment-methods'
 import { cn } from '@/lib/utils'
 
@@ -15,23 +16,17 @@ function shortDate(dateKey: string): string {
   return `${MONTHS[m - 1]} ${d}`
 }
 
-function daysBetween(fromKey: string, toKey: string): number {
-  const [fy, fm, fd] = fromKey.split('-').map(Number)
-  const [ty, tm, td] = toKey.split('-').map(Number)
-  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000)
-}
-
-const money = (n: number) => `$${Math.round(n).toLocaleString()}`
+const money = (n:number) => formatMoney(n)
 
 /** BBVA Infinite statement: what each owner owes for a cycle (corte 9, pago 29). */
 export function BbvaStatementCard({ transactions }: { transactions: CycleTransaction[] }) {
-  const todayKey = localDateKey()
+  const todayKey = mexicoCityToday()
   const [offset, setOffset] = useState(0)
   const cycle = useMemo(() => shiftCycle(bbvaCycleToPay(todayKey), offset), [todayKey, offset])
   const summary = useMemo(() => summarizeCycle(transactions, cycle), [transactions, cycle])
 
   const isOpen = todayKey <= cycle.cut
-  const daysToDue = daysBetween(todayKey, cycle.due)
+  const daysToDue = diffDaysKey(todayKey, cycle.due)
   const status = isOpen
     ? `Open · closes ${shortDate(cycle.cut)}`
     : daysToDue > 0 ? `Closed · due in ${daysToDue} day${daysToDue === 1 ? '' : 's'}`
@@ -42,22 +37,22 @@ export function BbvaStatementCard({ transactions }: { transactions: CycleTransac
     <GlassCard>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[hsl(var(--text-tertiary))]">
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[hsl(var(--text-tertiary))]">
             <CreditCard className="h-3.5 w-3.5" aria-hidden /> BBVA Infinite
           </p>
           <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm font-semibold">
-            <span className="whitespace-nowrap">Pay by {shortDate(cycle.due)}</span>
+            <span className="whitespace-nowrap">Est. pay by {shortDate(cycle.due)}</span>
             <span className={cn('whitespace-nowrap text-xs font-medium', !isOpen && daysToDue >= 0 && daysToDue <= 5 ? 'text-warning' : 'text-[hsl(var(--text-secondary))]')}>{status}</span>
           </p>
           <p className="text-xs text-[hsl(var(--text-tertiary))]">Purchases {shortDate(cycle.start)} – {shortDate(cycle.cut)}</p>
         </div>
         <div className="-mr-1.5 -mt-1 flex shrink-0 items-center gap-0.5 sm:mr-0 sm:mt-0 sm:gap-1">
           <button type="button" onClick={() => setOffset(o => o - 1)} aria-label="Previous statement"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-[hsl(var(--text-secondary))] hover:bg-[hsl(var(--bg-elevated))] sm:h-auto sm:w-auto sm:p-1.5">
+            className="flex h-11 w-11 items-center justify-center rounded-lg text-[hsl(var(--text-secondary))] hover:bg-[hsl(var(--bg-elevated))] sm:h-auto sm:w-auto sm:p-1.5">
             <ChevronLeft className="h-4 w-4" />
           </button>
           <button type="button" onClick={() => setOffset(o => o + 1)} aria-label="Next statement" disabled={isOpen}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-[hsl(var(--text-secondary))] hover:bg-[hsl(var(--bg-elevated))] disabled:opacity-30 sm:h-auto sm:w-auto sm:p-1.5">
+            className="flex h-11 w-11 items-center justify-center rounded-lg text-[hsl(var(--text-secondary))] hover:bg-[hsl(var(--bg-elevated))] disabled:opacity-30 sm:h-auto sm:w-auto sm:p-1.5">
             <ChevronRight className="h-4 w-4" />
           </button>
         </div>
@@ -78,7 +73,7 @@ export function BbvaStatementCard({ transactions }: { transactions: CycleTransac
         </div>
       </div>
       <p className="mt-2 text-[11px] text-[hsl(var(--text-tertiary))]">
-        {summary.count} charge{summary.count === 1 ? '' : 's'} on this statement{isOpen ? ' so far' : ''}
+        {summary.count} charge{summary.count === 1 ? '' : 's'} on file{isOpen ? ' so far' : ''}. Uses posting dates when available. Check the bank statement for credits and the actual due date.
       </p>
     </GlassCard>
   )

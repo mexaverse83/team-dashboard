@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react'
 import { supabase } from '@/lib/supabase'
 import { SEED_CATEGORIES, SEED_TRANSACTIONS } from '../fixtures/seed-finance'
-import { localDateKey } from '@/lib/dates'
+import { mexicoCityToday } from '@/lib/dates'
 import type { FinanceTransaction } from '@/lib/finance-types'
 
 // Importing every lucide icon for the mock is slow on a cold, loaded worker.
@@ -50,7 +50,7 @@ function makeChain(res: any) {
   return chain
 }
 
-const TODAY = localDateKey()
+const TODAY = mexicoCityToday()
 const todayTx: FinanceTransaction = {
   ...SEED_TRANSACTIONS.find(t => t.id === 't04')!,
   id: 'today-1', merchant: 'Oxxo', amount: 87, amount_mxn: 87, transaction_date: TODAY, category_id: 'cat-dining',
@@ -104,7 +104,7 @@ describe('Transactions page', () => {
   it('renders the page header, filters and search', async () => {
     await renderPage()
     expect(screen.getByRole('heading', { name: 'Transactions' })).toBeInTheDocument()
-    expect(screen.getByText('Capture spending fast. Keep every peso accountable.')).toBeInTheDocument()
+    expect(screen.getByText('Household activity · MXN')).toBeInTheDocument()
     expect(screen.getByRole('searchbox', { name: 'Search transactions' })).toBeInTheDocument()
     expect(screen.getByRole('radiogroup', { name: 'Transaction type' })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Expenses' })).toHaveAttribute('aria-checked', 'false')
@@ -131,6 +131,30 @@ describe('Transactions page', () => {
     act(() => { window.dispatchEvent(new CustomEvent('finance:data-changed')) })
     await act(async () => { release() })
     expect(await screen.findByRole('button', { name: /Edit Starbucks/ })).toBeInTheDocument()
+  })
+
+  it('holds the card payment for review and posts only selected purchases',async()=>{
+    const {parseBBVAPdf}=await import('@/lib/pdf-parser')
+    vi.mocked(parseBBVAPdf).mockResolvedValueOnce([
+      {type:'expense',description:'Sample store',merchant:'Sample store',amount:250,date:'2026-09-09',posted:'2026-09-10'},
+      {type:'card payment',description:'PAGO TARJETA',merchant:null,amount:25000,date:'2026-09-10'},
+    ])
+    const {container}=await renderPage()
+    const open=screen.getByRole('button',{name:'Import transactions'})
+    await waitFor(()=>expect(open).toBeEnabled())
+    fireEvent.click(open)
+    fireEvent.change(container.querySelector('input[type=file]')!,{target:{files:[new File(['synthetic'],'data.pdf',{type:'application/pdf'})]}})
+    const confirm=await screen.findByRole('button',{name:'Import 1 of 2'})
+    expect(screen.getByRole('checkbox',{name:/PAGO TARJETA/})).toBeDisabled()
+    const expected=screen.getByLabelText(/Expected new expenses/)
+    fireEvent.change(expected,{target:{value:'100'}})
+    expect(confirm).toBeDisabled()
+    fireEvent.change(expected,{target:{value:'250'}})
+    fireEvent.click(confirm)
+    await screen.findByText('1 transaction imported')
+    const writes=vi.mocked(supabase.from).mock.results.flatMap(r=>(r.value as any).insert.mock.calls)
+    expect(writes).toHaveLength(1)
+    expect(writes[0][0]).toEqual([expect.objectContaining({amount:250,type:'expense',payment_method:'bbva_infinite',tags:expect.arrayContaining(['posted:2026-09-10',expect.stringMatching(/^import:/)])})])
   })
 
   it('keeps Import disabled until the whole ledger has loaded (dedupe needs it)', async () => {

@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { advanceRecurringDate, dueDateInMonth, msiPendingPeriods, pickCurrentRecurringIncome, shouldPostIncomeSource } from '@/lib/recurring-dates'
+import { monthlyAverage, occurrencesBetween, advanceRecurringDate, dueDateInMonth, msiPendingPeriods, pickCurrentRecurringIncome, shouldPostIncomeSource } from '@/lib/recurring-dates'
 
 describe('recurring calendar dates', () => {
+  it('distinguishes annualized averages from the actual weekly calendar',()=>{
+    expect(monthlyAverage(1200,'weekly')).toBe(5200)
+    expect(monthlyAverage(1200,'biweekly')).toBe(2600)
+    expect(occurrencesBetween('2026-12-04','weekly','2026-12-11','2027-01-09')).toEqual([
+      '2026-12-11','2026-12-18','2026-12-25','2027-01-01','2027-01-08',
+    ])
+  })
   it('clamps month ends and preserves the original day during catch-up', () => {
     expect(advanceRecurringDate('2026-01-31', 'monthly')).toBe('2026-02-28')
     expect(advanceRecurringDate('2026-02-28', 'monthly', 31)).toBe('2026-03-31')

@@ -1,25 +1,22 @@
-/** Advance date-only values without overflowing February or depending on TZ.
- * An original anchor day retains Jan 31 → Feb 28 → Mar 31 during catch-up.
- */
+import { addDaysKey, addMonthsKey, isValidDateKey } from '@/lib/dates'
+
+/** Retain the original day when catching up across shorter months. */
 export function advanceRecurringDate(date: string, frequency: string, anchorDay = Number(date.slice(8, 10))): string {
-  const current = new Date(`${date}T12:00:00Z`)
-  if (!Number.isFinite(current.getTime()) || current.toISOString().slice(0, 10) !== date) {
-    throw new Error('Invalid recurring date')
-  }
+  if (!isValidDateKey(date)) throw new Error('Invalid recurring date')
+  if (frequency === 'weekly' || frequency === 'biweekly') return addDaysKey(date, frequency === 'weekly' ? 7 : 14)
   const months: Record<string, number> = { monthly: 1, quarterly: 3, yearly: 12, annual: 12, 'semi-annual': 6 }
-  if (frequency === 'weekly' || frequency === 'biweekly') {
-    current.setUTCDate(current.getUTCDate() + (frequency === 'weekly' ? 7 : 14))
-  } else if (months[frequency]) {
-    const targetMonth = current.getUTCMonth() + months[frequency]
-    const year = current.getUTCFullYear()
-    const lastDay = new Date(Date.UTC(year, targetMonth + 1, 0)).getUTCDate()
-    current.setUTCDate(1)
-    current.setUTCMonth(targetMonth)
-    current.setUTCDate(Math.min(anchorDay, lastDay))
-  } else {
-    throw new Error(`Unsupported recurrence: ${frequency}`)
+  if (!Object.hasOwn(months, frequency)) throw new Error('Unsupported recurrence: ' + frequency)
+  return dueDateInMonth(addMonthsKey(date, months[frequency]), anchorDay)
+}
+
+export function occurrencesBetween(next: string, frequency: string, start: string, end: string) {
+  const dates: string[] = []
+  const anchor = Number(next.slice(8, 10))
+  if (!isValidDateKey(next)) throw new Error('Invalid recurring date')
+  for (let due = next; due <= end; due = advanceRecurringDate(due, frequency, anchor)) {
+    if (due >= start) dates.push(due)
   }
-  return current.toISOString().slice(0, 10)
+  return dates
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0')
@@ -40,7 +37,11 @@ function monthFromIndex(i: number) {
   return `${Math.floor(i / 12)}-${pad2((i % 12) + 1)}`
 }
 
-export interface MsiPeriod { number: number; month: string; date: string }
+export interface MsiPeriod {
+  number: number
+  month: string
+  date: string
+}
 
 /**
  * The MSI payments still to post as of `today` (AUTO-13): one per month from
@@ -78,10 +79,13 @@ export function msiPendingPeriods(
 export function shouldPostIncomeSource(frequency: string, month1to12: number, payMonth?: number | null): boolean {
   const anchor = payMonth && payMonth >= 1 && payMonth <= 12 ? payMonth : 1
   switch (frequency) {
-    case 'quarterly': return (((month1to12 - anchor) % 3) + 3) % 3 === 0
+    case 'quarterly':
+      return (((month1to12 - anchor) % 3) + 3) % 3 === 0
     case 'yearly':
-    case 'annual': return month1to12 === anchor
-    default: return true
+    case 'annual':
+      return month1to12 === anchor
+    default:
+      return true
   }
 }
 
@@ -111,4 +115,18 @@ export function pickCurrentRecurringIncome<T extends RecurringIncomeRow>(rows: r
     if (!current || (row.start_date || '') > (current.start_date || '')) byName.set(key, row)
   }
   return [...byName.values()]
+}
+
+/** Annualized averages for planning. Dated forecasts count actual occurrences. */
+export function monthlyAverage(amount: number, frequency: string) {
+  const payments: Record<string, number> = {
+    weekly: 52,
+    biweekly: 26,
+    monthly: 12,
+    quarterly: 4,
+    'semi-annual': 2,
+    annual: 1,
+    yearly: 1,
+  }
+  return (amount * (payments[frequency] ?? 12)) / 12
 }

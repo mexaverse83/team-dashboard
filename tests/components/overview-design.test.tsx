@@ -61,12 +61,11 @@ describe('Can we spend?', () => {
     })
   })
 
-  it('shows a neutral dash when the plan leaves no free extra', () => {
+  it('explains a shortfall without presenting an extra allowance', () => {
     const tight = { ...summary, goal_funding: { ...summary.goal_funding, total_monthly_needed: 999999 } }
     render(<DailySpendingPlan summary={tight} westTarget={null} />)
-    const extra = screen.getByRole('button', { name: /Free extra/ })
-    expect(extra).toHaveTextContent('—')
-    expect(extra).toHaveTextContent('all slack goes to WEST')
+    fireEvent.click(screen.getByRole('button', {name:/This week/}))
+    expect(screen.getByText(/outside the plan/)).toHaveTextContent('−$')
   })
 })
 

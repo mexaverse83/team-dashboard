@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authorizeFinanceRequest } from '@/lib/finance-api-auth'
 import { FERTILITY_TREATMENT_PLAN, getUnpaidTreatmentEventsForMonth, isFertilityPlanComplete } from '@/lib/fertility-plan'
 import { BABY_PLAN, BABY_PLAN_TAG, looksLikeBabySpend } from '@/lib/baby-plan'
-import { advanceRecurringDate } from '@/lib/recurring-dates'
+import { advanceRecurringDate, monthlyAverage, occurrencesBetween } from '@/lib/recurring-dates'
 import { ownersEqual } from '@/lib/owners'
 import { deriveIncomeBaseline, median } from '@/lib/household-metrics'
 import { addDaysKey, addMonthsKey, daysInMonth, mexicoCityToday } from '@/lib/dates'
@@ -32,10 +32,6 @@ type DailyPoint = {
   net: number
   running_balance: number
   events: ForecastEvent[]
-}
-
-const FREQ_DIVISOR: Record<string, number> = {
-  weekly: 0.25, biweekly: 0.5, monthly: 1, quarterly: 3, yearly: 12,
 }
 
 // Rows the schedule below already models (processor posts, plan events, the
@@ -110,12 +106,8 @@ export async function GET(req: NextRequest) {
   for (const sub of recurring) {
     if (owner && sub.owner && !ownersEqual(sub.owner, owner)) continue
     if (!sub.next_due_date) continue
-    const anchor = Number(String(sub.next_due_date).slice(8, 10))
-    let due = String(sub.next_due_date).slice(0, 10)
-    for (let safety = 0; due < today && safety < 50; safety++) due = advanceRecurringDate(due, sub.frequency, anchor)
-    for (let safety = 0; due <= horizon && safety < 365; safety++) {
+    for (const due of occurrencesBetween(String(sub.next_due_date).slice(0,10), sub.frequency, today, lastDay)) {
       events.push({ date: due, type: 'subscription', amount_mxn: -Math.abs(sub.amount), name: sub.name, category_id: sub.category_id, owner: sub.owner, source_id: sub.id })
-      due = advanceRecurringDate(due, sub.frequency, anchor)
     }
   }
 
@@ -167,7 +159,7 @@ export async function GET(req: NextRequest) {
       .reduce((sum, income) => sum + Math.abs(monthlyRecurringIncomeMxn(income, usdMxn) ?? 0), 0)
     const configuredFromSources = incomeSources
       .filter(income => !recurringNames.has(income.name))
-      .reduce((sum, income) => sum + Math.abs(income.amount || 0) / (FREQ_DIVISOR[income.frequency] || 1), 0)
+      .reduce((sum, income) => sum + monthlyAverage(Math.abs(income.amount || 0), income.frequency), 0)
     const configuredMonthly = configuredFromRecurring + configuredFromSources
     const baseline = deriveIncomeBaseline(configuredMonthly, txRows.filter(t => t.type === 'income'), month)
     // Yearly sources (aguinaldo) are emitted above as dated lumps, so their /12

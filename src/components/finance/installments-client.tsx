@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useCallback, type ReactNode } from 'react'
 import { Plus, Pencil, Trash2, AlertTriangle, CheckCircle2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { paymentMethodFromCard } from '@/lib/payment-methods'
+import { recordPayment } from '@/lib/record-payment'
 import { PageTransition } from '@/components/page-transition'
 import { Modal } from '@/components/ui/modal'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -19,7 +19,7 @@ import { OWNERS, getOwnerName, getOwnerColor } from '@/lib/owners'
 import { Page, PageHeader } from '@/components/ui/page'
 import { Button } from '@/components/ui/button'
 import { useResumeRefresh } from '@/hooks/use-resume-refresh'
-import { addMonthsKey, daysInMonth, localDateKey, parseLocalDateKey } from '@/lib/dates'
+import { addMonthsKey, daysInMonth, mexicoCityToday } from '@/lib/dates'
 import { formatDateShort, formatMoney } from '@/lib/format'
 import { CHART, chartAxisProps, chartTooltipProps } from '@/lib/chart-theme'
 import { dispatchFinanceEvent, FINANCE_EVENTS } from '@/lib/finance-events'
@@ -46,13 +46,6 @@ export function addMonths(date: string, months: number): string {
   return `${month}-${String(day).padStart(2, '0')}`
 }
 
-function monthsRemaining(endDate: string): number {
-  const now = new Date()
-  const end = parseLocalDateKey(endDate)
-  const diff = (end.getFullYear() - now.getFullYear()) * 12 + end.getMonth() - now.getMonth()
-  return Math.max(0, diff + (end.getDate() >= now.getDate() ? 1 : 0))
-}
-
 function fmt(n: number): string {
   return formatMoney(n)
 }
@@ -65,14 +58,14 @@ type IncomeRow = Pick<FinanceRecurringIncome, 'amount' | 'recurrence' | 'active'
   /** From the API: monthly MXN (USD at the live rate); null = USD without a rate. */
   monthly_mxn?: number | null
 }
-const SOURCE_MULTIPLIER: Record<string, number> = { weekly: 4.33, biweekly: 2.17, monthly: 1, quarterly: 1 / 3, yearly: 1 / 12 }
+import { monthlyAverage } from '@/lib/recurring-dates'
 
 /**
  * Monthly income for the MSI warning: salaries live in finance_recurring_income,
  * finance_income_sources only holds extras (same sum as Budget Builder).
  */
-export function monthlyIncomeFrom(sources: Pick<FinanceIncomeSource, 'amount' | 'frequency'>[], recurring: IncomeRow[], todayKey: string = localDateKey()): number {
-  const extras = sources.reduce((s, inc) => s + inc.amount * (SOURCE_MULTIPLIER[inc.frequency] ?? 1), 0)
+export function monthlyIncomeFrom(sources: Pick<FinanceIncomeSource, 'amount' | 'frequency'>[], recurring: IncomeRow[], todayKey: string = mexicoCityToday()): number {
+  const extras = sources.reduce((s, inc) => s + monthlyAverage(inc.amount, inc.frequency), 0)
   const salaries = recurring
     .filter(r => r.active && recurringIncomeStatus(r, todayKey) === 'live')
     .reduce((s, r) => s + (r.monthly_mxn !== undefined ? (r.monthly_mxn ?? 0) : (monthlyRecurringIncomeMxn(r, null) ?? 0)), 0)
@@ -91,6 +84,9 @@ export function InstallmentsClient() {
   const [form, setForm] = useState<InstallmentForm>(emptyForm)
   const [saving, setSaving] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
+  const [actionError, setActionError] = useState('')
+  const [readError, setReadError] = useState(false)
+  const [newId, setNewId] = useState('')
   const [defaultOwner, setDefaultOwner] = useState('')
 
   useEffect(() => {
@@ -108,6 +104,12 @@ export function InstallmentsClient() {
       // null = the salaries couldn't be read, so the MSI-share banner must not run on extras alone.
       fetch('/api/finance/recurring-income').then(r => r.ok ? r.json() : null).catch(() => null),
     ])
+    if (instRes.error || catRes.error || incRes.error) {
+      setReadError(true)
+      setLoading(false)
+      return
+    }
+    setReadError(false)
     setInstallments(instRes.data ?? [])
     setCategories(catRes.data?.length ? catRes.data : DEFAULT_CATEGORIES as unknown as FinanceCategory[])
     setIncomeSources(incRes.data ?? [])
@@ -119,8 +121,8 @@ export function InstallmentsClient() {
   useEffect(() => { fetchData() }, [fetchData])
   useResumeRefresh(fetchData)
 
-  const active = useMemo(() => installments.filter(i => i.is_active && monthsRemaining(i.end_date) > 0), [installments])
-  const completed = useMemo(() => installments.filter(i => !i.is_active || monthsRemaining(i.end_date) === 0), [installments])
+  const active = useMemo(() => installments.filter(i => i.is_active && i.payments_made < i.installment_count), [installments])
+  const completed = useMemo(() => installments.filter(i => !i.is_active || i.payments_made >= i.installment_count), [installments])
 
   const totalMonthlyCommitment = useMemo(() => active.reduce((s, i) => s + i.installment_amount, 0), [active])
   const totalRemaining = useMemo(() => active.reduce((s, i) => s + (i.installment_count - i.payments_made) * i.installment_amount, 0), [active])
@@ -152,8 +154,9 @@ export function InstallmentsClient() {
     }).sort((a, b) => a.remaining - b.remaining)
   }, [active])
 
-  const openAdd = () => { setEditId(null); setForm({ ...emptyForm, owner: defaultOwner, start_date: localDateKey() }); setModalOpen(true) }
+  const openAdd = () => { setNewId(crypto.randomUUID()); setActionError(''); setEditId(null); setForm({ ...emptyForm, owner: defaultOwner, start_date: mexicoCityToday() }); setModalOpen(true) }
   const openEdit = (inst: FinanceInstallment) => {
+    setActionError('')
     setEditId(inst.id)
     setForm({
       name: inst.name, merchant: inst.merchant || '', total_amount: String(inst.total_amount),
@@ -162,25 +165,6 @@ export function InstallmentsClient() {
       owner: inst.owner || defaultOwner,
     })
     setModalOpen(true)
-  }
-
-  // Create a transaction entry for an MSI payment
-  const createMsiTransaction = async (inst: { name: string; merchant: string | null; installment_amount: number; category_id: string | null; id: string; credit_card: string | null; owner?: string | null }, paymentDate: string, paymentNum: number, totalPayments: number) => {
-    await supabase.from('finance_transactions').insert({
-      type: 'expense',
-      amount: inst.installment_amount,
-      currency: 'MXN',
-      amount_mxn: inst.installment_amount,
-      category_id: inst.category_id || null,
-      merchant: `MSI: ${inst.name}`,
-      description: `Auto-MSI: ${inst.name} (${paymentNum}/${totalPayments})${inst.merchant ? ` — ${inst.merchant}` : ''}${inst.credit_card ? ` (${inst.credit_card})` : ''}`,
-      transaction_date: paymentDate,
-      is_recurring: true,
-      installment_id: inst.id,
-      tags: ['auto-msi'],
-      owner: inst.owner || null,
-      payment_method: paymentMethodFromCard(inst.credit_card),
-    })
   }
 
   const handleSave = async () => {
@@ -200,55 +184,42 @@ export function InstallmentsClient() {
       notes: form.notes || null, is_active: true, owner: form.owner || null,
     }
 
-    if (editId) {
-      await supabase.from('finance_installments').update(payload).eq('id', editId)
-    } else {
-      // Insert installment
-      const { data: newInst } = await supabase.from('finance_installments').insert(payload).select().single()
-      // Auto-create transaction entries for past + current month payments
-      if (newInst) {
-        const today = localDateKey()
-        for (let i = 0; i < count; i++) {
-          const payDate = addMonths(form.start_date, i)
-          if (payDate <= today) {
-            await createMsiTransaction(
-              { ...newInst, installment_amount: installmentAmt },
-              payDate, i + 1, count
-            )
-            // Update payments_made count
-            await supabase.from('finance_installments').update({ payments_made: i + 1 }).eq('id', newInst.id)
-          }
+    setActionError('')
+    try {
+      if (editId) {
+        const current = installments.find(i=>i.id===editId)
+        if (!current || count<current.payments_made || total<=0) {
+          setActionError('Check the amount and number of payments already posted.')
+          return
         }
+        const { data, error } = await supabase.from('finance_installments')
+          .update({...payload, is_active: count>current.payments_made})
+          .eq('id', editId).eq('payments_made',current.payments_made).select('id').single()
+        if (error || !data) throw new Error()
+        dispatchFinanceEvent(FINANCE_EVENTS.dataChanged, { source: 'finance_installments' })
+      } else {
+        const error = await recordPayment({action:'create',id:newId,...payload})
+        if (error) {setActionError(error);return}
       }
+      setModalOpen(false)
+    } catch {
+      setActionError('Could not confirm the update. Refresh and check the plan.')
+    } finally {
+      setSaving(false)
     }
+  }
+
+  const updatePlan = async (action:'post'|'remove', id:string) => {
+    const plan = installments.find(i=>i.id===id)
+    if (!plan || saving) return
+    setSaving(true)
+    const error = await recordPayment({ action, id, paid:plan.payments_made })
+    setActionError(error || '')
     setSaving(false)
-    setModalOpen(false)
-    dispatchFinanceEvent(FINANCE_EVENTS.dataChanged, { source: 'finance_installments' })
-    fetchData()
-  }
-
-  const handleDelete = async (id: string) => {
-    // Delete linked transactions (covers both legacy recurring_id and current installment_id)
-    await supabase.from('finance_transactions').delete().eq('installment_id', id)
-    await supabase.from('finance_transactions').delete().eq('recurring_id', id)
-    await supabase.from('finance_installments').delete().eq('id', id)
     setDeleteConfirm(null)
-    fetchData()
   }
 
-  const handleMarkPayment = async (inst: FinanceInstallment) => {
-    const newPayments = Math.min(inst.payments_made + 1, inst.installment_count)
-    const isComplete = newPayments >= inst.installment_count
-    // Create transaction for this payment
-    const paymentDate = addMonths(inst.start_date, inst.payments_made)
-    await createMsiTransaction(inst, paymentDate, newPayments, inst.installment_count)
-    await supabase.from('finance_installments').update({
-      payments_made: newPayments,
-      is_active: !isComplete,
-    }).eq('id', inst.id)
-    fetchData()
-  }
-
+  if (readError) return <Page><div role="alert">Installment data unavailable. <Button onClick={fetchData}>Retry</Button></div></Page>
   if (loading) return <div className="h-8 w-48 animate-pulse rounded bg-surface-2" />
 
   const kpis: Array<{ label: string; value: ReactNode; hint: string }> = [
@@ -258,7 +229,7 @@ export function InstallmentsClient() {
     {
       label: 'Next to finish',
       value: <span className="block truncate text-base">{nextToFinish?.name ?? '—'}</span>,
-      hint: nextToFinish ? `${formatDateShort(nextToFinish.end_date)} · ${plural(monthsRemaining(nextToFinish.end_date), 'month')} left` : 'nothing active',
+      hint: nextToFinish ? `${formatDateShort(nextToFinish.end_date)} · ${plural(nextToFinish.installment_count - nextToFinish.payments_made, 'payment')} left` : 'nothing active',
     },
   ]
   const segment = 'h-11 rounded-xl border text-sm font-medium transition-colors'
@@ -269,6 +240,7 @@ export function InstallmentsClient() {
   return (
     <PageTransition>
       <Page>
+        {actionError && !modalOpen && <p role="alert" className="text-warning">{actionError}</p>}
         <PageHeader
           title="MSI Installments"
           description="Meses Sin Intereses — interest-free installment plans"
@@ -332,7 +304,7 @@ export function InstallmentsClient() {
           ) : (
             <ul className="divide-y divide-border">
               {active.map(inst => {
-                const remain = monthsRemaining(inst.end_date)
+                const remain = inst.installment_count - inst.payments_made
                 const nextPayment = Math.min(inst.payments_made + 1, inst.installment_count)
                 return (
                   <li key={inst.id} className="group flex flex-col gap-2.5 px-4 py-3.5 sm:px-5">
@@ -355,10 +327,10 @@ export function InstallmentsClient() {
                       label={`${inst.name} payments`} valueText={`${inst.payments_made} of ${inst.installment_count} paid`} />
                     <div className="flex items-center justify-between gap-2">
                       <p className="min-w-0 text-xs text-fg-secondary">
-                        {inst.payments_made} of {inst.installment_count} paid · ends {formatDateShort(inst.end_date)} · {plural(remain, 'month')} left
+                        {inst.payments_made} of {inst.installment_count} paid · ends {formatDateShort(inst.end_date)} · {plural(remain, 'payment')} left
                       </p>
                       <div className="-my-1.5 -mr-1.5 flex shrink-0 items-center transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
-                        <Button variant="ghost" size="icon" title="Log this month's payment" aria-label={`Log payment ${nextPayment} of ${inst.installment_count} for ${inst.name}`} onClick={() => handleMarkPayment(inst)}>
+                        <Button variant="ghost" size="icon" disabled={saving} title="Log next payment" aria-label={`Log payment ${nextPayment} of ${inst.installment_count} for ${inst.name}`} onClick={() => updatePlan('post',inst.id)}>
                           <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                         </Button>
                         <Button variant="ghost" size="icon" aria-label={`Edit ${inst.name}`} onClick={() => openEdit(inst)}>
@@ -449,8 +421,9 @@ export function InstallmentsClient() {
           )}
           <div className="grid grid-cols-2 gap-3">
             <div>
+              <p className="mb-2 text-label text-fg-secondary">{editId?'Posted payments keep their original amounts.':'Saving also records all installments due through today.'}</p>
               <label htmlFor="msi-start" className={label}>Start date *</label>
-              <input id="msi-start" type="date" className={inputCls} value={form.start_date} onChange={e => setForm(f => ({ ...f, start_date: e.target.value }))} />
+              <input id="msi-start" required type="date" className={inputCls} value={form.start_date} onChange={e => setForm(f => ({ ...f, start_date: e.target.value }))} />
             </div>
             <div>
               <label htmlFor="msi-category" className={label}>Category *</label>
@@ -479,7 +452,8 @@ export function InstallmentsClient() {
           </div>
           <div className="flex gap-3 pt-2">
             <Button variant="secondary" size="lg" className="flex-1" onClick={() => setModalOpen(false)}>Cancel</Button>
-            <Button type="submit" size="lg" className="flex-1" disabled={saving || !form.name || !form.total_amount || !form.category_id}>
+            {actionError && <p role="alert" className="text-warning">{actionError}</p>}
+          <Button type="submit" size="lg" className="flex-1" disabled={saving || !form.name || !form.total_amount || !form.category_id}>
               {saving ? 'Saving…' : editId ? 'Update plan' : 'Add MSI plan'}
             </Button>
           </div>
@@ -490,7 +464,7 @@ export function InstallmentsClient() {
         <p className="mb-4 text-sm text-fg-secondary">This removes the MSI plan and the payments it logged.</p>
         <div className="flex gap-3">
           <Button variant="secondary" size="lg" className="flex-1" onClick={() => setDeleteConfirm(null)}>Cancel</Button>
-          <Button variant="danger" size="lg" className="flex-1" onClick={() => deleteConfirm && handleDelete(deleteConfirm)}>Delete</Button>
+          <Button variant="danger" size="lg" className="flex-1" onClick={() => deleteConfirm && updatePlan('remove',deleteConfirm)}>Delete</Button>
         </div>
       </Modal>
     </PageTransition>

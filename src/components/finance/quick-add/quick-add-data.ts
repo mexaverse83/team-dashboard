@@ -4,7 +4,7 @@
 import { supabase } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/supabase-fetch-all'
 import { DEFAULT_CATEGORIES } from '@/lib/finance-utils'
-import { addDaysKey, localDateKey } from '@/lib/dates'
+import { addDaysKey, mexicoCityToday } from '@/lib/dates'
 import type { FinanceCategory, FinanceTransaction } from '@/lib/finance-types'
 import type { FinanceRule } from '@/lib/finance-rules'
 
@@ -48,7 +48,7 @@ export function loadQuickAddData({ force = false }: { force?: boolean } = {}): P
       .finally(() => { inflight = null })
     return inflight
   }
-  const since = addDaysKey(localDateKey(), -HISTORY_DAYS)
+  const since = addDaysKey(mexicoCityToday(), -HISTORY_DAYS)
   inflight = (async () => {
     try {
       const [catRes, history, rules] = await Promise.all([

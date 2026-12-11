@@ -49,7 +49,7 @@ describe('theme preference', () => {
     expect(applyThemePreference('light')).toBe('light')
     expect(document.documentElement.getAttribute('data-theme')).toBe('light')
     expect(document.documentElement.getAttribute('data-theme-pref')).toBe('light')
-    expect(meta.getAttribute('content')).toBe('#f9fafb')
+    expect(meta.getAttribute('content')).toBe('#f7f6f3')
     meta.remove()
   })
 
@@ -65,11 +65,11 @@ describe('theme preference', () => {
   it('init script also syncs the theme-color meta for a saved Light choice', () => {
     const meta = document.createElement('meta')
     meta.name = 'theme-color'
-    meta.content = '#080d19'
+    meta.content = '#0d1110'
     document.head.appendChild(meta)
     localStorage.setItem(THEME_STORAGE_KEY, 'light')
     new Function(THEME_INIT_SCRIPT)()
-    expect(meta.getAttribute('content')).toBe('#f9fafb')
+    expect(meta.getAttribute('content')).toBe('#f7f6f3')
     expect(document.documentElement.style.colorScheme).toBe('light')
     meta.remove()
   })

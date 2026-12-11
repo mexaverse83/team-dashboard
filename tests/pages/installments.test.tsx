@@ -88,7 +88,7 @@ describe('Installments page', () => {
   it('shows neutral amounts, plain progress copy and labelled actions (no emoji markers)', async () => {
     setup({ finance_installments: [PLAN], finance_categories: SEED_CATEGORIES })
     await renderPage()
-    expect(screen.getByText(/4 of 12 paid · ends/)).toHaveTextContent(/[89] months left/)
+    expect(screen.getByText(/4 of 12 paid · ends/)).toHaveTextContent(/8 payments left/)
     expect(screen.getByRole('button', { name: 'Log payment 5 of 12 for MacBook Pro' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Edit MacBook Pro' })).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/💳|✅/)

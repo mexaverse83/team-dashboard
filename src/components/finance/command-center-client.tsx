@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { ChevronDown, Landmark, LockKeyhole, RefreshCw, ShieldCheck } from 'lucide-react'
 import { Card } from '@/components/ui/card'
@@ -12,6 +13,9 @@ import { WolffWidget, proactiveFromChat, type InsightsPayload } from '@/componen
 import { MonthProjectionCard } from '@/components/finance/month-projection-card'
 import { InstallPrompt } from '@/components/finance/install-prompt'
 import { useFinanceData } from '@/hooks/use-finance-data'
+import { plannedPayments, plannedSeries } from '@/lib/household-plan'
+import { Coverage } from './planner/coverage'
+import { usePlan } from './planner/use-plan'
 import { useRefreshReport } from './command-center/use-refresh-report'
 import { fetchWestProjection } from '@/lib/west-projection-client'
 import { MX_TIME_ZONE, mexicoCityToday, monthEndKey, parseLocalDateKey } from '@/lib/dates'
@@ -65,6 +69,7 @@ function greeting(now: Date): string {
 }
 
 export default function CommandCenterClient() {
+  const plan = usePlan()
   const { owner: viewer } = useViewer()
   const [scope, setScope] = useHomeScope()
   const scopeOwner = viewer && scope === 'you' ? viewer : null
@@ -74,15 +79,16 @@ export default function CommandCenterClient() {
   // the same first batch and are passed down as props (perf-02, MOB-07).
   const summaryQ = useFinanceData<Summary>('home:summary', readJson('/api/finance/summary'))
   const summary = summaryQ.data
-  const needsWestFetch = !summary?.west_plan
+  const needsWestFetch = !!summary && !summary.west_plan
   const westQ = useFinanceData<unknown>('home:west', () => fetchWestProjection(true), { enabled: needsWestFetch })
   const forecastQ = useFinanceData<Forecast>('home:forecast', readJson('/api/finance/forecast?days=30'))
   const netWorthQ = useFinanceData<NetWorthPayload>('home:net-worth', readJson('/api/finance/net-worth?days=40'))
   const insightsQ = useFinanceData<InsightsPayload>('home:insights', readJson('/api/finance/insights'), { minIntervalMs: 30 * 60_000 })
   const chatQ = useFinanceData<unknown>('home:proactive', readJson('/api/finance/wolff-chat?latest_proactive=1'), { minIntervalMs: 5 * 60_000 })
-  useRefreshReport([summaryQ, westQ, forecastQ, netWorthQ, insightsQ, chatQ])
+  useRefreshReport([summaryQ, westQ, forecastQ, netWorthQ, insightsQ, chatQ, plan.query])
 
   const refreshAll = () => {
+    void plan.query.refresh()
     void summaryQ.refresh()
     void forecastQ.refresh()
     void netWorthQ.refresh()
@@ -102,13 +108,17 @@ export default function CommandCenterClient() {
   // owner_spend / recent_transactions come with the summary (perf-13): no browser ledger read.
   const ownerSpend = summary?.owner_spend ?? null
   const allRecent: RecentRow[] | undefined = summary
-    ? (summary.recent_transactions ?? []).map(r => ({ ...r, type: r.type === 'income' ? 'income' as const : r.type === 'expense' ? 'expense' as const : undefined }))
+    ? ((scopeOwner && summary.recent_by_owner?.[scopeOwner]) || summary.recent_transactions || []).map(r => ({ ...r, type: r.type === 'income' ? 'income' as const : r.type === 'expense' ? 'expense' as const : undefined }))
     : undefined
   const recentRows = allRecent && (scopeOwner ? allRecent.filter(r => ownersEqual(r.owner, scopeOwner)) : allRecent).slice(0, RECENT_ROWS)
 
   const attention = summary ? buildAttentionItems(summary, today) : []
   const attentionCategories = attention.flatMap(item => item.category ? [item.category] : [])
-  const events = upcomingEvents(summary, forecastQ.data)
+  const upcoming = (forecastQ.error ? undefined : forecastQ.data?.events) ?? upcomingEvents(summary, undefined)
+  const confirmedEntries = plan.query.error ? [] : plan.entries
+  const payments = plannedPayments(confirmedEntries)
+  const openActions = confirmedEntries.filter(e=>e.kind==='review' && !e.done && e.date<=today)
+  const events = upcoming || payments.length ? [...(upcoming ?? []), ...payments] : null
   const proactive = chatQ.data === undefined ? (chatQ.error ? null : undefined) : proactiveFromChat(chatQ.data)
 
   if (summaryQ.loading && !summary) {
@@ -152,7 +162,7 @@ export default function CommandCenterClient() {
     <div className="mx-auto flex w-full max-w-[1200px] min-w-0 flex-col gap-5 sm:gap-6">
       <header className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-label font-medium text-fg-tertiary">Home · {dateLine} · {daysLeft} day{daysLeft === 1 ? '' : 's'} left in {monthName}</p>
+          <p className="text-label font-medium text-fg-tertiary">Today · {dateLine} · {daysLeft} day{daysLeft === 1 ? '' : 's'} left in {monthName}</p>
           <h1 className="mt-1 text-[1.75rem] font-semibold leading-[2.125rem] tracking-[-0.02em] text-fg">{greeting(now)}{viewer ? `, ${viewer}` : ''}</h1>
           <p role="status" className="mt-1 text-label text-fg-tertiary">{refreshing ? 'Refreshing your finances…' : updatedAt ? `Updated ${updatedAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : ''}</p>
         </div>
@@ -170,6 +180,14 @@ export default function CommandCenterClient() {
 
       {summaryQ.error && <p role="alert" className="rounded-xl border border-warning/30 bg-warning-bg p-3 text-sm text-fg">Could not refresh your finances. Showing the last successful update{updatedAt ? ` from ${updatedAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : ''}.</p>}
 
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-5">
+        <DailySpendingPlan summary={summary} westTarget={westPlan?.month_target ?? null} ownerSpent={scopedSpend} />
+        <Coverage plan={plan} today={today} forecast={forecastQ.error ? undefined : forecastQ.data} />
+      </div>
+      {openActions.length>0 && <Link href="/finance/plan?view=review" className="plan-row rounded-xl border border-border bg-surface px-4">
+        <strong>{openActions.length} shared action{openActions.length===1?'':'s'} due</strong><span className="text-primary">Review together →</span>
+      </Link>}
+      {attention.length > 0 && <NeedsAttention items={attention} />}
       <MonthProjectionCard
         projection={summary.month_projection}
         westPlan={westPlan}
@@ -184,23 +202,23 @@ export default function CommandCenterClient() {
       {/* Mobile: one column in priority order; desktop: two columns. */}
       <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-start lg:gap-5">
         <div className="contents lg:flex lg:flex-col lg:gap-5">
-          <div className="order-1"><DailySpendingPlan summary={summary} westTarget={westPlan?.month_target ?? null} ownerSpent={scopedSpend} /></div>
-          <div className="order-2"><NeedsAttention items={attention} /></div>
+
+
           <div className="order-3">
             <WolffWidget insights={insightsQ.error ? null : insightsQ.data} proactive={proactive} summary={summary} loading={insightsQ.loading} overBudgetShown={attentionCategories.length > 0} />
           </div>
           <div className="order-7"><RecentActivity rows={recentRows} scopeOwner={scopeOwner} /></div>
         </div>
         <div className="contents lg:flex lg:flex-col lg:gap-5">
-          <div className="order-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+          <div className="order-4 grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(210px,1fr))]">
             <WestProgressCard plan={westPlan} />
             <BabyProgressCard plan={baby ?? undefined} />
           </div>
           <div className="order-5"><BudgetWatch summary={summary} exclude={attentionCategories} /></div>
           <div className="order-6">
             <Card>
-              <SectionHeader title="Next 14 days" subtitle="Bills, income and plan events" action={{ label: 'Manage', href: '/finance/subscriptions' }} />
-              {events ? <BillsTimeline events={events} daysAhead={14} maxItems={6} today={today} /> : forecastQ.error ? <p className="py-4 text-sm text-fg-tertiary">Upcoming bills unavailable. Refresh to retry.</p> : <div className="h-24 animate-pulse rounded-lg bg-surface-2" aria-label="Loading upcoming bills" />}
+              <SectionHeader title="Next 14 days" subtitle="Bills, income and plan events" action={{ label: 'Manage', href: '/finance/plan?view=calendar' }} />
+              {events ? <BillsTimeline events={events} moreHref="/finance/plan?view=calendar" daysAhead={14} maxItems={6} today={today} /> : forecastQ.error ? <p className="py-4 text-sm text-fg-tertiary">Upcoming bills unavailable. Refresh to retry.</p> : <div className="h-24 animate-pulse rounded-lg bg-surface-2" aria-label="Loading upcoming bills" />}
             </Card>
           </div>
         </div>
@@ -223,18 +241,18 @@ export default function CommandCenterClient() {
                   {nwDelta != null && nwDelta !== 0 && <span className={cn('mt-0.5 block', nwDelta > 0 ? 'text-positive' : 'text-negative')} data-money>{formatDelta(nwDelta)} since {nwSince ? formatDateShort(parseLocalDateKey(nwSince)) : 'last month'}</span>}
                 </>} />
             ) : (
-              <KpiCard icon={Landmark} label="Net worth" href="/finance/investments" value="—" money={false} sublabel={netWorthQ.loading ? 'Loading…' : 'No snapshot yet'} />
+              <KpiCard icon={Landmark} label="Net worth" href="/finance/investments" value="—" money={false} sublabel={netWorthQ.loading ? 'Loading…' : netWorthQ.error ? 'Snapshot unavailable' : 'No snapshot yet'} />
             )}
             <KpiCard icon={ShieldCheck} label="Emergency runway" href="/finance/emergency-fund" money={false}
               value={`${ef.months_covered.toFixed(1)} mo`}
               sublabel={<span><span data-money>{formatCompact(ef.current)}</span> reserve · {ef.essentials_basis === 'manual' ? 'manual essentials' : 'of essentials'}{efStaleDays != null && efStaleDays > 45 ? <span className="mt-0.5 block text-warning">Balance confirmed {efStaleDays} days ago</span> : null}</span>} />
             <KpiCard icon={LockKeyhole} label="Planned spend" href="/finance/budget-builder" money={false}
               value={plannedPct != null ? `${plannedPct}%` : '—'}
-              sublabel={<span>of income · <span data-money>{formatCompact(planned)}</span> planned · <span data-money>{formatCompact(summary.cash_flow.discretionary_available)}</span> free</span>} />
+              sublabel={<span>of income · <span data-money>{formatCompact(planned)}</span> planned · <span data-money>{formatCompact(summary.cash_flow.discretionary_available)}</span> typical monthly surplus</span>} />
           </div>
           <Card>
-            <SectionHeader title="Scheduled cash flow" subtitle="Known income, subscriptions, MSI and debt — next 30 days" />
-            {forecastQ.data ? <ForecastChart data={forecastQ.data.series} height={220} /> : <p className="py-8 text-center text-sm text-fg-tertiary">{forecastQ.error ? 'Forecast unavailable' : 'Loading forecast…'}</p>}
+            <SectionHeader title="Cumulative change" subtitle="Next 30 days from zero, including estimated everyday spending" />
+            {forecastQ.data && !forecastQ.error ? <ForecastChart data={plannedSeries(confirmedEntries,forecastQ.data.series)} height={220} /> : <p className="py-8 text-center text-sm text-fg-tertiary">{forecastQ.error ? 'Forecast unavailable' : 'Loading forecast…'}</p>}
           </Card>
           {education && <div className="grid gap-4 lg:grid-cols-2"><EducationFundCard education={education} /></div>}
         </div>

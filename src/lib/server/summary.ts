@@ -15,6 +15,7 @@ import { buildGoals, type GoalRow } from '@/lib/summary/goals'
 import { buildEmergencyFund, deriveMonthlyEssentials, type EmergencyFundRow } from '@/lib/summary/emergency'
 import { buildBabyPlan, buildFertilityPlan, treatmentDueThisMonth, type BabyLedger } from '@/lib/summary/plans'
 import { buildYearEndPlan, projectMonthSpend, unbudgetedRoutine } from '@/lib/summary/projection'
+import { OWNERS, ownersEqual } from '@/lib/owners'
 import { CONTROLLABLE } from '@/lib/controllable-categories'
 import { buildOwnerSpend, buildRecentTransactions, buildVariable } from '@/lib/summary/activity'
 import { buildUpcoming } from '@/lib/summary/upcoming'
@@ -25,7 +26,7 @@ import { incomeCurrency, monthlyRecurringIncomeMxn, recurringIncomeForMonth, rec
 
 import type { SummaryResponse, SummaryWestPlan } from '@/lib/summary/types'
 
-const FREQ_DIVISOR: Record<string, number> = { weekly: 0.25, biweekly: 0.5, monthly: 1, quarterly: 3, yearly: 12 }
+import { monthlyAverage } from '@/lib/recurring-dates'
 const TX_COLUMNS = 'id,transaction_date,type,amount_mxn,amount,category_id,merchant,tags,owner,coverage_start,coverage_end,created_at'
 
 export interface BuildSummaryOptions {
@@ -179,7 +180,7 @@ export async function buildSummary(
   const monthIncomeRows = incomeRows.filter(t => t.transaction_date >= monthStart)
 
   // ── Income ────────────────────────────────────────────────────────────
-  const incSources = incomeSources.map(s => ({ name: s.name, type: s.type, monthly_amount: Math.round(s.amount / (FREQ_DIVISOR[s.frequency] || 1)) }))
+  const incSources = incomeSources.map(s => ({ name: s.name, type: s.type, monthly_amount: Math.round(monthlyAverage(s.amount, s.frequency)) }))
   // This month's recurring income: rows whose pay date falls between their
   // start_date and end_date (a salary ending Nov 30 counts in November only;
   // its replacement starting Dec 1 counts from December), USD at the live rate.
@@ -238,7 +239,7 @@ export async function buildSummary(
   // ── Commitments ───────────────────────────────────────────────────────
   const subs = recurring.map(r => ({
     name: r.name, amount: r.amount, frequency: r.frequency,
-    monthly_equivalent: Math.round(r.amount / (FREQ_DIVISOR[r.frequency] || 1)),
+    monthly_equivalent: monthlyAverage(r.amount, r.frequency),
     last_charge: r.next_due_date,
     next_charge: r.next_due_date,
   }))
@@ -435,7 +436,7 @@ export async function buildSummary(
       total_spent: monthlyAvgSpend,
       categories: budgetCategories,
     },
-    subscriptions: { active: subs, total_monthly: subsMonthly, total_annual: subsMonthly * 12 },
+    subscriptions: { active: subs, total_monthly: Math.round(subsMonthly), total_annual: Math.round(subsMonthly * 12) },
     installments: { active: inst, total_monthly_commitment: instMonthly },
     debts: { items: debtItems, total_balance: debtItems.reduce((s, d) => s + d.balance, 0), total_minimums: debtItems.reduce((s, d) => s + d.minimum, 0) },
     emergency_fund: emergency,
@@ -494,6 +495,9 @@ export async function buildSummary(
     variable: buildVariable(budgetVsActual, { today, dayOfWeek: mx.dayOfWeek, daysInMonth, dayOfMonth }),
     owner_spend: buildOwnerSpend(monthExpenses, today),
     recent_transactions: buildRecentTransactions(txRows.filter(t => !isSavingsMove(t)), catMap, today),
+    recent_by_owner: Object.fromEntries(OWNERS.map(owner => [
+      owner, buildRecentTransactions(txRows.filter(t => ownersEqual(t.owner, owner) && !isSavingsMove(t)), catMap, today),
+    ])),
     upcoming,
     west_plan: westPlan,
     staleness: {

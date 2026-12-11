@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronUp, MessageSquarePlus, Send } from 'lucide-react'
+import Link from 'next/link'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { conversationStart, currentConversation, isResetMarker } from '@/lib/mona-chat-session.mjs'
@@ -102,6 +103,7 @@ export default function AskWolffClient() {
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [offline,setOffline] = useState(false)
   const [showEarlier, setShowEarlier] = useState(false)
   const [resetting, setResetting] = useState(false)
   // The daily reset moves at Mexico City midnight; re-read the clock on every load.
@@ -115,14 +117,15 @@ export default function AskWolffClient() {
     try {
       const since = !full && lastSeen.current ? `?since=${encodeURIComponent(lastSeen.current)}` : ''
       const res = await fetch(`/api/finance/wolff-chat${since}`, { cache: 'no-store' })
-      if (!res.ok) return
+      if (!res.ok) throw new Error()
       const data = await res.json()
+      setOffline(false)
       const incoming: ChatMessage[] = Array.isArray(data.messages) ? data.messages : []
       const newest = incoming.reduce<string | null>((max, m) => (!max || m.created_at > max ? m.created_at : max), lastSeen.current)
       lastSeen.current = newest
       setNow(Date.now())
       setMessages(local => mergeMessages(full ? local.filter(m => m.id.startsWith('tmp-')) : local, incoming))
-    } catch { /* offline */ }
+    } catch { setOffline(true) }
     finally { setLoading(false) }
   }, [])
 
@@ -131,7 +134,14 @@ export default function AskWolffClient() {
 
   useEffect(() => {
     const initial = window.setTimeout(() => {
-      const prompt = new URLSearchParams(window.location.search).get('prompt')
+      const params = new URLSearchParams(window.location.search)
+      let prompt = params.get('prompt')
+      if (params.get('draft') === 'scenario') {
+        try {
+          prompt = sessionStorage.getItem('mona:scenario-draft')
+          sessionStorage.removeItem('mona:scenario-draft')
+        } catch { /* Storage is optional. */ }
+      }
       if (prompt) setInput(prompt.slice(0, 1000))
       void load(true)
     }, 0)
@@ -194,8 +204,9 @@ export default function AskWolffClient() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'reset' }),
       })
-      if (!res.ok) return
-      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error()
+      const data = await res.json()
+      setOffline(false)
       const marker: ChatMessage | undefined = data?.message
       if (marker?.id) {
         if (!lastSeen.current || marker.created_at > lastSeen.current) lastSeen.current = marker.created_at
@@ -204,7 +215,7 @@ export default function AskWolffClient() {
       setNow(Date.now())
       setShowEarlier(false)
       inputRef.current?.focus()
-    } catch { /* offline: nothing changed */ }
+    } catch { setOffline(true) }
     finally { setResetting(false) }
   }
 
@@ -233,7 +244,7 @@ export default function AskWolffClient() {
         <WolffAvatar className="h-11 w-11" />
         <div className="min-w-0 flex-1">
           <h1 className="text-[1.75rem] font-semibold leading-[2.125rem] tracking-[-0.02em] text-fg">Ask Mona</h1>
-          <p className="text-label text-fg-secondary">One verdict, the numbers behind it, and your next move.</p>
+          <p className="text-label text-fg-secondary">Shared household chat · Earlier messages stay available.</p>
         </div>
         <Button
           variant="secondary"
@@ -248,6 +259,12 @@ export default function AskWolffClient() {
         </Button>
       </div>
 
+      <nav aria-label="Check the numbers" className="flex justify-between gap-2 text-label font-semibold text-primary">
+        <Link className="py-3" href="/finance/plan?view=scenarios">Try a purchase</Link>
+        <Link className="py-3" href="/finance/plan?view=review">Review changes</Link>
+        <Link className="py-3" href="/finance/insights">Daily Brief</Link>
+      </nav>
+      {offline && <p role="status" className="mb-2 text-sm text-warning">Chat unavailable. Retry or use the live brief. <button className="underline" onClick={()=>load(true)}>Retry</button></p>}
       <div
         role="log"
         aria-live="polite"
@@ -329,7 +346,7 @@ export default function AskWolffClient() {
           <div className="flex items-end gap-2">
             <WolffAvatar className="mb-0.5 h-6 w-6 shrink-0" />
             <div className="rounded-2xl rounded-bl-md border border-border bg-surface-2 px-3.5 py-2.5 text-sm text-fg-secondary">
-              <span className="animate-pulse">Mona is checking the numbers…</span>
+              <span className="animate-pulse">Waiting for Mona… You can leave and check back.</span>
             </div>
           </div>
         )}

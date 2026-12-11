@@ -20,32 +20,15 @@ import type { FinanceCategory, FinanceRecurring } from '@/lib/finance-types'
 import { enrichRecurring, DEFAULT_CATEGORIES } from '@/lib/finance-utils'
 import { OWNERS, getOwnerName, getOwnerColor, canonicalOwner } from '@/lib/owners'
 import { PAYMENT_METHODS, getPaymentMethod } from '@/lib/payment-methods'
-import { addDaysKey, addMonthsKey, daysInMonth, localDateKey } from '@/lib/dates'
+import { addDaysKey, mexicoCityToday } from '@/lib/dates'
 import { formatDateShort, formatMoney, formatRelativeDue } from '@/lib/format'
 import { dispatchFinanceEvent, FINANCE_EVENTS } from '@/lib/finance-events'
 import { inputCls } from '@/lib/form-style'
 
-/** Next due date after `dateKey`, on local calendar keys (no UTC round-trip, F16). */
-export function advanceDueDate(dateKey: string, frequency: string): string {
-  if (frequency === 'weekly') return addDaysKey(dateKey, 7)
-  if (frequency === 'biweekly') return addDaysKey(dateKey, 14)
-  const months = frequency === 'quarterly' ? 3 : frequency === 'yearly' ? 12 : frequency === 'monthly' ? 1 : 0
-  if (!months) return dateKey
-  const month = addMonthsKey(dateKey.slice(0, 7), months)
-  const [y, m] = month.split('-').map(Number)
-  const day = Math.min(Number(dateKey.slice(8, 10)), daysInMonth(y, m))
-  return `${month}-${String(day).padStart(2, '0')}`
-}
+import { monthlyAverage as monthlyEquivalent, advanceRecurringDate, occurrencesBetween } from '@/lib/recurring-dates'
 
-function monthlyEquivalent(amount: number, freq: string): number {
-  switch (freq) {
-    case 'weekly': return amount * 4.33
-    case 'biweekly': return amount * 2.17
-    case 'monthly': return amount
-    case 'quarterly': return amount / 3
-    case 'yearly': return amount / 12
-    default: return amount
-  }
+export function advanceDueDate(dateKey: string, frequency: string): string {
+  return Object.hasOwn(FREQUENCY_LABEL,frequency) ? advanceRecurringDate(dateKey,frequency) : dateKey
 }
 
 const FREQUENCY_LABEL: Record<string, string> = { weekly: 'Weekly', biweekly: 'Every 2 weeks', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' }
@@ -122,6 +105,7 @@ export default function SubscriptionsClient() {
   const [recurring, setRecurring] = useState<FinanceRecurring[]>([])
   const [debts, setDebts] = useState<Debt[]>([])
   const [priceChanges, setPriceChanges] = useState<Record<string, PriceChange>>({})
+  const [loadError,setLoadError]=useState(false)
   const [loading, setLoading] = useState(true)
 
   const [modalOpen, setModalOpen] = useState(false)
@@ -141,7 +125,7 @@ export default function SubscriptionsClient() {
   useEffect(() => { supabase.auth.getUser().then(({ data }) => setDefaultOwner(getOwnerName(data.user?.email ?? undefined))) }, [])
 
   const fetchData = useCallback(async () => {
-    const since = addDaysKey(localDateKey(), -120)
+    const since = addDaysKey(mexicoCityToday(), -120)
     const [catRes, recRes, debtRes, postedRes] = await Promise.all([
       supabase.from('finance_categories').select('*').order('sort_order'),
       supabase.from('finance_recurring').select('*').order('next_due_date'),
@@ -149,6 +133,12 @@ export default function SubscriptionsClient() {
       supabase.from('finance_transactions').select('recurring_id,amount,transaction_date,description,flags')
         .gte('transaction_date', since).order('transaction_date', { ascending: false }).order('id').limit(1000),
     ])
+    if (recRes.error || catRes.error || debtRes.error || postedRes.error) {
+      setLoading(false)
+      setLoadError(true)
+      return
+    }
+    setLoadError(false)
     const cats = (catRes.data && catRes.data.length > 0) ? catRes.data : DEFAULT_CATEGORIES
     setCategories(cats)
     setRecurring(enrichRecurring(recRes.data || [], cats))
@@ -160,14 +150,17 @@ export default function SubscriptionsClient() {
   useEffect(() => { void fetchData() }, [fetchData])
   useResumeRefresh(fetchData)
 
-  const today = localDateKey()
+  const today = mexicoCityToday()
   const active = recurring.filter(r => r.is_active)
   const monthlyBurn = active.reduce((s, r) => s + monthlyEquivalent(r.amount, r.frequency), 0)
   const dueNow = active.filter(r => r.next_due_date && r.next_due_date <= today)
-  const horizon = addDaysKey(today, 30)
-  const timeline: ForecastEvent[] = active
-    .filter(r => r.next_due_date && r.next_due_date >= today && r.next_due_date <= horizon)
-    .map(r => ({ date: r.next_due_date!, type: 'subscription', amount_mxn: -r.amount, name: r.name, owner: canonicalOwner(r.owner) }))
+  const horizon = addDaysKey(today, 29)
+  const timeline: ForecastEvent[] = active.flatMap(r => {
+    if (!r.next_due_date || !Object.hasOwn(FREQUENCY_LABEL, r.frequency)) return []
+    return occurrencesBetween(r.next_due_date, r.frequency, today, horizon).map(date => ({
+      date, type: 'subscription' as const, amount_mxn: -r.amount, name: r.name, owner: canonicalOwner(r.owner),
+    }))
+  })
   const next30 = timeline.reduce((s, e) => s - e.amount_mxn, 0)
 
   const updateForm = (patch: Partial<SubForm>) => setForm(f => ({ ...f, ...patch }))
@@ -176,7 +169,7 @@ export default function SubscriptionsClient() {
     setEditingId(null)
     setDeleteConfirm(false)
     // Default the first due date to today so the processor doesn't skip it.
-    setForm({ ...emptyForm, owner: defaultOwner, next_due_date: localDateKey() })
+    setForm({ ...emptyForm, owner: defaultOwner, next_due_date: mexicoCityToday() })
     setModalOpen(true)
   }
 
@@ -222,7 +215,7 @@ export default function SubscriptionsClient() {
     if (!form.name || !form.amount || !form.category_id || !form.next_due_date) return
     setSaving(true)
     const amt = parseFloat(form.amount)
-    const todayStr = localDateKey()
+    const todayStr = mexicoCityToday()
     // Logging today's payment moves the schedule to the next period so the processor doesn't double-post it.
     const nextDue = !editingId && logAlso && form.next_due_date <= todayStr ? advanceDueDate(form.next_due_date, form.frequency) : form.next_due_date
 
@@ -270,7 +263,7 @@ export default function SubscriptionsClient() {
   }
 
   const logPayment = async (sub: FinanceRecurring) => {
-    const todayKey = localDateKey()
+    const todayKey = mexicoCityToday()
     const { data, error } = await supabase.from('finance_transactions').insert({
       type: 'expense',
       amount: sub.amount,
@@ -327,9 +320,10 @@ export default function SubscriptionsClient() {
     void fetchData()
   }
 
+  if (loadError) return <Page><div role="alert">Subscription data unavailable. <Button onClick={fetchData}>Retry</Button></div></Page>
   if (loading) return <div className="h-8 w-48 animate-pulse rounded bg-surface-2" />
 
-  const kpis: Array<[string, number]> = [['Monthly burn', monthlyBurn], ['Per year', monthlyBurn * 12], ['Next 30 days', next30]]
+  const kpis: Array<[string, number]> = [['Monthly average', monthlyBurn], ['Per year', monthlyBurn * 12], ['Next 30 days', next30]]
 
   return (
     <PageTransition>

@@ -21,7 +21,8 @@ import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'rec
 
 import { inputCls } from '@/lib/form-style'
 import { CHART, chartAnimationProps, chartAxisProps, chartTooltipProps, chartYAxisMoneyProps, moneyTooltipFormatter } from '@/lib/chart-theme'
-import { addMonthsKey, localDateKey, monthKey } from '@/lib/dates'
+import { recordPayment } from '@/lib/record-payment'
+import { addMonthsKey, monthKey } from '@/lib/dates'
 import { formatCompact, formatMoney, formatMonthLong, formatPct } from '@/lib/format'
 
 const DEBT_ICONS: Record<string, LucideIcon> = { credit_card: CreditCard, auto_loan: Car, mortgage: House, student_loan: GraduationCap, personal_loan: FileText, medical: HeartPulse, other: FileText }
@@ -177,6 +178,8 @@ export default function DebtClient() {
 
   const [paymentDebt, setPaymentDebt] = useState<string | null>(null)
   const [paymentAmount, setPaymentAmount] = useState('')
+  const [paymentInterest, setPaymentInterest] = useState('')
+  const [paymentId, setPaymentId] = useState('')
   const [paymentSaving, setPaymentSaving] = useState(false)
 
   const handleLogPayment = async () => {
@@ -185,25 +188,14 @@ export default function DebtClient() {
     if (!debt) return
     setPaymentSaving(true)
     setActionError(null)
-    const amount = parseFloat(paymentAmount)
-    const monthlyRate = (debt.interest_rate || 0) / 100 / 12
-    const interestPortion = Math.round(debt.balance * monthlyRate * 100) / 100
-    const principalPortion = Math.round((amount - interestPortion) * 100) / 100
-    const newBalance = Math.max(0, Math.round((debt.balance - principalPortion) * 100) / 100)
-
-    const fail = (what: string, message: string) => { setActionError(`Couldn't ${what}: ${message}`); setPaymentSaving(false) }
-    const { error: payErr } = await supabase.from('finance_debt_payments').insert({
-      debt_id: paymentDebt,
-      payment_date: localDateKey(),
-      amount,
-      principal_portion: principalPortion,
-      interest_portion: interestPortion,
-      remaining_balance: newBalance,
+    const error = await recordPayment({
+      action: 'debt', id: debt.id, paymentId, balance: debt.balance,
+      amount: Number(paymentAmount), interest: Number(paymentInterest),
     })
-    if (payErr) return fail('log the payment', payErr.message)
-    const { error: balErr } = await supabase.from('finance_debts').update(newBalance <= 0 ? { balance: newBalance, is_active: false } : { balance: newBalance }).eq('id', paymentDebt)
-    if (balErr) { fetchData(); return fail('update the balance (the payment was logged)', balErr.message) }
-    setPaymentDebt(null); setPaymentAmount(''); setPaymentSaving(false); fetchData()
+    setPaymentSaving(false)
+    if (error) { setActionError(error); return }
+    setPaymentDebt(null)
+    setPaymentAmount('')
   }
 
   if (loading) return <Page aria-busy="true"><div className="h-9 w-48 rounded-lg skeleton" /><div className="h-28 rounded-xl skeleton" /></Page>
@@ -222,7 +214,13 @@ export default function DebtClient() {
   const stallNote = "Minimums don't cover interest"
 
   const sortedDebts = [...debts].sort((a, b) => sortBy === 'balance' ? a.balance - b.balance : b.interest_rate - a.interest_rate)
-  const openPayment = (debt: FinanceDebt) => { setPaymentDebt(debt.id); setPaymentAmount(debt.minimum_payment.toString()) }
+  const openPayment = (debt: FinanceDebt) => {
+    setActionError(null)
+    setPaymentId(crypto.randomUUID())
+    setPaymentDebt(debt.id)
+    setPaymentAmount(debt.minimum_payment.toString())
+    setPaymentInterest((debt.balance * (debt.interest_rate || 0) / 1200).toFixed(2))
+  }
 
   return (
     <PageTransition>
@@ -465,8 +463,7 @@ export default function DebtClient() {
           const debt = debts.find(d => d.id === paymentDebt)
           if (!debt) return null
           const amount = parseFloat(paymentAmount) || 0
-          const monthlyRate = (debt.interest_rate || 0) / 100 / 12
-          const interest = Math.round(debt.balance * monthlyRate * 100) / 100
+          const interest = Number(paymentInterest)
           const principal = Math.round((amount - interest) * 100) / 100
           const newBalance = Math.max(0, Math.round((debt.balance - principal) * 100) / 100)
           return (
@@ -477,9 +474,14 @@ export default function DebtClient() {
               </div>
               <div>
                 <label htmlFor="debt-payment-amount" className="mb-1 block text-label font-medium text-fg-secondary">Payment Amount</label>
-                <input id="debt-payment-amount" type="number" step="100" value={paymentAmount}
+                <input id="debt-payment-amount" type="number" step=".01" min=".01" value={paymentAmount}
                   onChange={e => setPaymentAmount(e.target.value)} className={inputCls} autoFocus />
               </div>
+              <label className="plan-field">Interest included · MXN
+                <input type="number" step=".01" min="0" value={paymentInterest} onChange={e=>setPaymentInterest(e.target.value)} />
+                <span className="text-label text-fg-secondary">Starts with one month of estimated interest. Replace it with the amount on the statement. This updates debt history only.</span>
+              </label>
+              {(principal<0 || principal>debt.balance || interest<0) && <p role="alert" className="text-warning">Check the interest and outstanding principal.</p>}
               {amount > 0 && (
                 <div className="space-y-1 rounded-lg border border-border p-3 text-sm">
                   <div className="flex justify-between"><span className="text-fg-secondary">Interest</span><span className="num" data-money>{formatMoney(interest, { mode: 'precise' })}</span></div>
@@ -488,7 +490,7 @@ export default function DebtClient() {
                 </div>
               )}
               {actionError && <p role="alert" className="rounded-lg bg-negative-bg p-3 text-sm text-fg">{actionError}</p>}
-              <Button size="lg" className="w-full" onClick={handleLogPayment} disabled={paymentSaving || amount <= 0}>
+              <Button size="lg" className="w-full" onClick={handleLogPayment} disabled={paymentSaving || amount <= 0 || paymentInterest==='' || interest<0 || principal<0 || principal>debt.balance}>
                 {paymentSaving ? 'Processing…' : 'Log Payment & Update Balance'}
               </Button>
             </div>

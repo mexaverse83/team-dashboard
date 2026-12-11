@@ -12,6 +12,7 @@ import type {
 export interface Summary {
   variable?: SummaryVariable
   owner_spend?: Record<string, number>
+  recent_by_owner?: Record<string, SummaryRecentTransaction[]>
   recent_transactions?: SummaryRecentTransaction[]
   upcoming?: SummaryUpcomingItem[]
   west_plan?: SummaryWestPlan | null

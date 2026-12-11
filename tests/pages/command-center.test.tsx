@@ -96,7 +96,8 @@ describe('home', () => {
 
   it('has a single alert surface', async () => {
     render(<CommandCenter />)
-    await screen.findByRole('heading', { name: 'Needs attention' })
+    await screen.findByText('$22,000')
+    expect(screen.queryByRole('heading', {name: 'Needs attention'})).not.toBeInTheDocument()
     expect(screen.queryByText(/budget alert/)).not.toBeInTheDocument()
     expect(screen.queryByText(/projected to overshoot/)).not.toBeInTheDocument()
     expect(screen.queryByText(/needs? a look/)).not.toBeInTheDocument()

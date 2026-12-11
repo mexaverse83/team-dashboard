@@ -91,11 +91,11 @@ describe('Ask Mona', () => {
       json: async () => ({ messages: String(url).includes('since=') ? [] : [{ ...question, status }] }),
     })) as never)
     render(<AskWolffClient />)
-    expect(await screen.findByText('Mona is checking the numbers…')).toBeInTheDocument()
+    expect(await screen.findByText('Waiting for Mona… You can leave and check back.')).toBeInTheDocument()
     status = 'failed'
     await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
     expect(await screen.findByText(/Mona couldn.t answer this one/)).toBeInTheDocument()
-    expect(screen.queryByText('Mona is checking the numbers…')).not.toBeInTheDocument()
+    expect(screen.queryByText('Waiting for Mona… You can leave and check back.')).not.toBeInTheDocument()
   })
 })
 

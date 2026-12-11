@@ -40,12 +40,12 @@ describe('Root Layout', () => {
   it('renders sidebar with household branding', () => {
     render(<RootLayout><div>content</div></RootLayout>)
     expect(screen.getAllByText('Bernardo + Laura').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('Our goals, together').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Household · MXN').length).toBeGreaterThanOrEqual(1)
   })
 
   it('renders navigation links', () => {
     render(<RootLayout><div>content</div></RootLayout>)
-    expect(screen.getAllByRole('link').length).toBeGreaterThanOrEqual(15)
+    expect(screen.getByRole('navigation', { name: 'Quick finance navigation' }).querySelectorAll('a')).toHaveLength(4)
   })
 
   it('navigation links are finance-only', () => {
@@ -53,8 +53,8 @@ describe('Root Layout', () => {
     const hrefs = screen.getAllByRole('link').map(l => l.getAttribute('href'))
     expect(hrefs).toContain('/finance')
     expect(hrefs).toContain('/finance/transactions')
-    expect(hrefs).toContain('/finance/debt')
-    expect(hrefs).toContain('/finance/reports')
+    expect(hrefs).toContain('/finance/wealth')
+    expect(hrefs).toContain('/finance/plan')
     expect(hrefs).not.toContain('/')
     expect(hrefs).not.toContain('/agents')
     expect(hrefs).not.toContain('/mission-control')
@@ -68,7 +68,7 @@ describe('Root Layout', () => {
 
   it('renders mobile header named after the page', () => {
     const { container } = render(<RootLayout><div>content</div></RootLayout>)
-    expect(container.querySelector('header')?.textContent).toContain('Home')
+    expect(container.querySelector('header')?.textContent).toContain('Today')
   })
 })
 

@@ -4,6 +4,9 @@ import {
   Banknote,
   Bitcoin,
   Calculator,
+  CalendarDays,
+  Settings,
+  ChartNoAxesCombined,
   CreditCard,
   FileBarChart,
   Home,
@@ -40,10 +43,10 @@ export interface FinanceNavSection {
 
 export const homeNavItem: FinanceNavItem = {
   href: '/finance',
-  label: 'Home',
+  label: 'Today',
   icon: Home,
   description: 'This month, what you can spend, and what needs attention',
-  keywords: ['overview', 'dashboard', 'today'],
+  keywords: ['home', 'overview', 'dashboard', 'today'],
 }
 
 export const wolffNavItem: FinanceNavItem = {
@@ -66,20 +69,30 @@ export const briefNavItem: FinanceNavItem = {
 
 // Home / Activity / Plan / Wealth / Mona, plus a collapsed "More" (NU-9: nav
 // regrouping only; every route stays where it is).
+export const planNavItem: FinanceNavItem = {
+  href: '/finance/plan', label: 'Household plan', shortLabel: 'Plan', icon: CalendarDays,
+  description: 'Calendar, balances, scenarios and shared reviews', keywords: ['forecast','cash flow','what if','accounts','simulator','purchase'],
+}
+export const wealthNavItem: FinanceNavItem = {
+  href: '/finance/wealth', label: 'Balance sheet', shortLabel: 'Wealth', icon: ChartNoAxesCombined,
+  description: 'Assets, liabilities and long-term outlook', keywords: ['net worth', 'financial independence'],
+}
 export const primaryFinanceSections: FinanceNavSection[] = [
   {
     label: 'Activity',
     items: [
       { href: '/finance/transactions', label: 'Transactions', shortLabel: 'Activity', icon: ArrowLeftRight, description: 'Record and review money movement', keywords: ['expense', 'spending', 'add', 'purchases'] },
-      { href: '/finance/budgets', label: 'Budgets', icon: PiggyBank, description: 'Monthly category limits and pace', keywords: ['limits', 'categories'] },
-      { href: '/finance/subscriptions', label: 'Subscriptions', icon: RefreshCw, description: 'Recurring bills and services', keywords: ['bills', 'recurring'] },
-      { href: '/finance/installments', label: 'MSI Installments', shortLabel: 'MSI', icon: CreditCard, description: 'Interest-free installment schedule', keywords: ['meses sin intereses', 'msi'] },
-      { href: '/finance/income', label: 'Income', icon: Banknote, description: 'Salary and recurring income', keywords: ['salary', 'payroll', 'freelance'] },
+      { href: '/finance/reports', label: 'Reports', icon: FileBarChart, description: 'Monthly and owner-level reporting' },
     ],
   },
   {
     label: 'Plan',
     items: [
+      planNavItem,
+      { href: '/finance/budgets', label: 'Budgets', icon: PiggyBank, description: 'Monthly category limits and pace', keywords: ['limits', 'categories'] },
+      { href: '/finance/subscriptions', label: 'Subscriptions', icon: RefreshCw, description: 'Recurring bills and services', keywords: ['bills', 'recurring'] },
+      { href: '/finance/installments', label: 'MSI Installments', shortLabel: 'MSI', icon: CreditCard, description: 'Interest-free installment schedule', keywords: ['meses sin intereses', 'msi'] },
+      { href: '/finance/income', label: 'Income', icon: Banknote, description: 'Salary and recurring income', keywords: ['salary', 'payroll', 'freelance'] },
       { href: '/finance/goals', label: 'Goals', icon: Target, description: 'Savings goals for the year', keywords: ['savings', 'targets'] },
       { href: '/finance/family', label: 'Family & Baby', shortLabel: 'Family', icon: Baby, description: 'Baby 2027, the education fund, and protection', keywords: ['baby', 'education', 'tec', '2045', 'insurance', 'protection'] },
       { href: '/finance/emergency-fund', label: 'Emergency Fund', icon: ShieldCheck, description: 'Protected liquidity reserve', keywords: ['runway', 'reserve'] },
@@ -88,9 +101,9 @@ export const primaryFinanceSections: FinanceNavSection[] = [
   {
     label: 'Wealth',
     items: [
+      wealthNavItem,
       { href: '/finance/investments', label: 'Investments', icon: TrendingUp, description: 'Portfolio, crypto, real estate and retirement', keywords: ['west', 'gbm', 'stocks', 'real estate', 'net worth'] },
       { href: '/finance/debt', label: 'Debt Planner', icon: Landmark, description: 'Balances and payoff strategy' },
-      { href: '/finance/reports', label: 'Reports', icon: FileBarChart, description: 'Monthly and owner-level reporting' },
     ],
   },
   { label: 'Mona', items: [wolffNavItem, briefNavItem] },
@@ -99,6 +112,7 @@ export const primaryFinanceSections: FinanceNavSection[] = [
 export const moreFinanceSection: FinanceNavSection = {
   label: 'More',
   items: [
+    { href: '/finance/settings', label: 'Settings', icon: Settings, description: 'Appearance, devices and automations' },
     { href: '/finance/audit', label: 'Spending Audit', shortLabel: 'Audit', icon: Search, description: 'Patterns, leaks, and anomalies' },
     { href: '/finance/rules', label: 'Auto Rules', icon: Wand2, description: 'Automatic transaction categorization' },
     { href: '/finance/budget-builder', label: 'Budget Builder', icon: Calculator, description: 'Build and rebalance the monthly plan' },

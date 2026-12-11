@@ -49,16 +49,7 @@ export function targetGap(pct: number, target: number): string {
   return `${Math.abs(diff)} pts ${diff < 0 ? 'under' : 'over'} ${target}% target`
 }
 
-function toMonthly(amount: number, freq: string): number {
-  switch (freq) {
-    case 'weekly': return amount * 4.33
-    case 'biweekly': return amount * 2.17
-    case 'monthly': return amount
-    case 'quarterly': return amount / 3
-    case 'yearly': return amount / 12
-    default: return amount
-  }
-}
+import { monthlyAverage as toMonthly } from '@/lib/recurring-dates'
 
 interface IncomeForm { name: string; type: string; amount: string; frequency: string }
 const emptyIncomeForm: IncomeForm = { name: '', type: 'salary', amount: '', frequency: 'monthly' }

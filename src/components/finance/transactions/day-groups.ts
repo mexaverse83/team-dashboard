@@ -1,4 +1,4 @@
-import { localDateKey, parseLocalDateKey } from '@/lib/dates'
+import { mxNow, localDateKey, parseLocalDateKey } from '@/lib/dates'
 import { formatWeekdayShort } from '@/lib/format'
 
 export interface DayGroup<T> {
@@ -15,7 +15,7 @@ export interface DayGroup<T> {
 
 type Groupable = { transaction_date: string; type: 'expense' | 'income'; amount_mxn: number }
 
-export function dayLabel(dateKey: string, now: Date = new Date()): { label: string; sublabel: string } {
+export function dayLabel(dateKey: string, now: Date = mxNow()): { label: string; sublabel: string } {
   const today = localDateKey(now)
   const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
   const yesterday = localDateKey(y)
@@ -28,7 +28,7 @@ export function dayLabel(dateKey: string, now: Date = new Date()): { label: stri
 }
 
 /** Rows must already be sorted newest first; groups keep that order. */
-export function groupByDay<T extends Groupable>(rows: T[], now: Date = new Date()): DayGroup<T>[] {
+export function groupByDay<T extends Groupable>(rows: T[], now: Date = mxNow()): DayGroup<T>[] {
   const groups: DayGroup<T>[] = []
   let current: DayGroup<T> | null = null
   for (const row of rows) {

@@ -1,8 +1,17 @@
+import { summarizeCycle, bbvaCycleFor } from '@/lib/payment-methods'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
-  buildImportRows, csvRowsToCandidates, parseBbvaStatementText, parseCsvLine, parseCsvText, parseImportAmount, parseImportDate,
+  buildImportRows,
+  pdfRowsToCandidates,
+  reviewImport,
+  csvRowsToCandidates,
+  parseBbvaStatementText,
+  parseCsvLine,
+  parseCsvText,
+  parseImportAmount,
+  parseImportDate,
 } from '@/lib/transaction-import'
 import type { FinanceCategory } from '@/lib/finance-types'
 import type { FinanceRule } from '@/lib/finance-rules'
@@ -16,30 +25,58 @@ const categories = [
 ] as FinanceCategory[]
 
 const hebRule = {
-  id: 'r1', merchant_pattern: 'heb', match_mode: 'contains', amount_min: null, amount_max: null, owner: null,
-  category_id: 'groc', tags: ['super'], priority: 1, is_active: true, learned: false, match_count: 0,
-  last_matched_at: null, notes: null, created_at: '', updated_at: '',
+  id: 'r1',
+  merchant_pattern: 'heb',
+  match_mode: 'contains',
+  amount_min: null,
+  amount_max: null,
+  owner: null,
+  category_id: 'groc',
+  tags: ['super'],
+  priority: 1,
+  is_active: true,
+  learned: false,
+  match_count: 0,
+  last_matched_at: null,
+  notes: null,
+  created_at: '',
+  updated_at: '',
 } as FinanceRule
 
 describe('BBVA statement text', () => {
   const rows = parseBbvaStatementText(bbvaText)
 
   it('extracts purchases and payments, skipping IVA/interest breakdown lines', () => {
-    expect(rows.map(r => r.description)).toEqual([
-      'HEB VALLE ORIENTE', 'OXXO GOMEZ MORIN', 'PAGO TARJETA DE CREDITO', 'FARMACIA SAN PABLO VITAMINAS PRENATALES', 'SPOTIFY P1234',
+    expect(rows.map((r) => r.description)).toEqual([
+      'HEB VALLE ORIENTE',
+      'OXXO GOMEZ MORIN',
+      'PAGO TARJETA DE CREDITO',
+      'FARMACIA SAN PABLO VITAMINAS PRENATALES',
+      'SPOTIFY P1234',
     ])
   })
 
-  it('uses the operation date, parses amounts and maps "-" to money in', () => {
-    expect(rows[0]).toEqual({ date: '2026-09-12', description: 'HEB VALLE ORIENTE', amount: 1302.4, type: 'expense', merchant: 'HEB VALLE ORIENTE' })
-    expect(rows[2]).toMatchObject({ date: '2026-09-18', amount: 25000, type: 'income' })
+  it('uses the operation date, parses amounts and separates payments from money in', () => {
+    expect(rows[0]).toEqual({
+      date: '2026-09-12',
+      posted: '2026-09-13',
+      description: 'HEB VALLE ORIENTE',
+      amount: 1302.4,
+      type: 'expense',
+      merchant: 'HEB VALLE ORIENTE',
+    })
+    expect(rows[2]).toMatchObject({ date: '2026-09-18', amount: 25000, type: 'card payment' })
     expect(rows[4].date).toBe('2026-10-03')
   })
 })
 
 describe('CSV parsing', () => {
   it('handles quoted commas and escaped quotes', () => {
-    expect(parseCsvLine('2026-10-01,"Cafe ""La Rosa"", centro",-120.50')).toEqual(['2026-10-01', 'Cafe "La Rosa", centro', '-120.50'])
+    expect(parseCsvLine('2026-10-01,"Cafe ""La Rosa"", centro",-120.50')).toEqual([
+      '2026-10-01',
+      'Cafe "La Rosa", centro',
+      '-120.50',
+    ])
   })
 
   it('reads amounts with signs, parentheses and thousands separators', () => {
@@ -66,21 +103,77 @@ describe('CSV parsing', () => {
 
 describe('buildImportRows', () => {
   it('applies rules, falls back to Other, and skips duplicates and invalid rows', () => {
-    const { rows, skipped } = buildImportRows([
-      { type: 'expense', amount: 1302.4, merchant: 'HEB VALLE ORIENTE', description: null, transaction_date: '2026-09-12' },
-      { type: 'expense', amount: 87.5, merchant: 'OXXO', description: null, transaction_date: '2026-09-14' },
-      { type: 'income', amount: 25000, merchant: null, description: 'PAGO', transaction_date: '2026-09-18' },
-      { type: 'expense', amount: 0, merchant: 'Zero', description: null, transaction_date: '2026-09-18' },
-      { type: 'expense', amount: 199, merchant: 'Spotify', description: null, transaction_date: 'not a date' },
-    ], {
-      rules: [hebRule],
-      categories,
-      existing: [{ id: 'x', transaction_date: '2026-09-15', merchant: 'Oxxo', amount_mxn: 87.5 }],
-      owner: 'Bernardo',
-    })
+    const { rows, skipped } = buildImportRows(
+      [
+        {
+          type: 'expense',
+          amount: 1302.4,
+          merchant: 'HEB VALLE ORIENTE',
+          description: null,
+          transaction_date: '2026-09-12',
+        },
+        { type: 'expense', amount: 87.5, merchant: 'OXXO', description: null, transaction_date: '2026-09-14' },
+        { type: 'income', amount: 25000, merchant: null, description: 'PAGO', transaction_date: '2026-09-18' },
+        { type: 'expense', amount: 0, merchant: 'Zero', description: null, transaction_date: '2026-09-18' },
+        { type: 'expense', amount: 199, merchant: 'Spotify', description: null, transaction_date: 'not a date' },
+      ],
+      {
+        rules: [hebRule],
+        categories,
+        existing: [{ id: 'x', transaction_date: '2026-09-15', merchant: 'Oxxo', amount_mxn: 87.5 }],
+        owner: 'Bernardo',
+      },
+    )
     expect(skipped).toBe(3)
     expect(rows).toHaveLength(2)
-    expect(rows[0]).toMatchObject({ category_id: 'groc', tags: ['super'], owner: 'Bernardo', amount_mxn: 1302.4, currency: 'MXN' })
+    expect(rows[0]).toMatchObject({
+      category_id: 'groc',
+      tags: ['super'],
+      owner: 'Bernardo',
+      amount_mxn: 1302.4,
+      currency: 'MXN',
+    })
     expect(rows[1]).toMatchObject({ type: 'income', category_id: 'other-inc', tags: [] })
+  })
+})
+
+describe('review before posting', () => {
+  it('reconciles BBVA purchases without a false 25,000 paycheck', () => {
+    const candidates = pdfRowsToCandidates(parseBbvaStatementText(bbvaText))
+    const { rows, skipped } = buildImportRows(candidates, {
+      owner: 'Laura',
+      rules: [],
+      categories,
+      existing: [],
+      method: 'bbva_infinite',
+    })
+    expect(rows.every((r) => r.type === 'expense')).toBe(true)
+    expect(rows).toHaveLength(4)
+    expect(skipped).toBe(1)
+    expect(summarizeCycle(rows, bbvaCycleFor('2026-10-01'))).toMatchObject({ count: 4, total: 2341.9 })
+    expect(summarizeCycle([{ ...rows[0], transaction_date: '2026-09-09' }], bbvaCycleFor('2026-09-09')).count).toBe(0)
+    expect(bbvaCycleFor('2027-02-07').due).toBe('2027-02-28')
+    expect(bbvaCycleFor('2028-02-07').due).toBe('2028-02-29')
+  })
+  it('holds bad dates, card payments, credits and likely repeats while respecting owners', () => {
+    const item = pdfRowsToCandidates(parseBbvaStatementText(bbvaText))[0]
+    const decisions = reviewImport(
+      [
+        item,
+        item,
+        { ...item, transaction_date: '2026-02-31' },
+        { ...item, type: 'credit' },
+        { ...item, description: 'Pago de tarjeta de crédito' },
+      ],
+      {
+        owner: 'Bernardo',
+        rules: [],
+        categories,
+        existing: [{ ...item, owner: 'laura', id: '1', amount_mxn: item.amount }],
+      },
+    )
+    expect(decisions[0].reason).toBe('')
+    expect(decisions[1].reason).toMatch(/duplicate/)
+    expect(decisions.slice(2).every((d) => d.row === null)).toBe(true)
   })
 })

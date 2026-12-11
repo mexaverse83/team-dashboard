@@ -15,6 +15,7 @@ export interface QuickAddPrefill {
   merchant?: string
   amount?: number
   categoryId?: string
+  paymentMethod?: string
   type?: 'expense' | 'income'
   date?: string
   tags?: string[]

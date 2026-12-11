@@ -129,7 +129,7 @@ ${west.savings_plan.months.map((m) => `  · ${m.month}: save $${Number(m.target)
     const satOffset = dow === 6 ? 0 : (6 - dow + 7) % 7
     const ctrl = bva.filter((b) => isControllable(b) && !b.is_non_monthly)
     if (!ctrl.length) return ''
-    const totalRemaining = ctrl.reduce((s, b) => s + Math.max(0, Number(b.budget) - Number(b.spent)), 0)
+    const totalRemaining = Math.max(0, ctrl.reduce((s, b) => s + Number(b.budget) - Number(b.spent), 0))
     const calendarEnvelope = remainingCalendarWeekEnvelope(totalRemaining, daysLeftMonth, dow)
     const rows = ctrl.map((b) => {
       const remaining = Math.max(0, Number(b.budget) - Number(b.spent))

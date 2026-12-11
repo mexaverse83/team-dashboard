@@ -10,7 +10,8 @@ import { OWNERS, getOwnerColor } from '@/lib/owners'
 import { PAYMENT_METHODS } from '@/lib/payment-methods'
 import { CYCLE_LABELS, suggestCoveragePeriod } from '@/lib/finance-utils'
 import { formatDateShort, formatMoney } from '@/lib/format'
-import { localDateKey, parseEntryAmount, relativeLocalDateKey } from '@/lib/transaction-entry'
+import { mexicoCityToday, addDaysKey } from '@/lib/dates'
+import { parseEntryAmount } from '@/lib/transaction-entry'
 import type { QuickAddData } from './quick-add-data'
 import { QUICK_TAGS, useTransactionForm, type QuickAddRequest, type SaveResult } from './use-transaction-form'
 
@@ -38,8 +39,8 @@ export function QuickAddSheet({ open, request, data, defaultOwner, onClose, onSa
   const hasDetails = !!(form.description || f.tags.some(t => !QUICK_TAGS.some(q => q.value === t)) || form.currency === 'USD' || form.is_recurring)
   const [detailsOpen, setDetailsOpen] = useState(hasDetails)
 
-  const today = localDateKey()
-  const yesterday = relativeLocalDateKey(-1)
+  const today = mexicoCityToday()
+  const yesterday = addDaysKey(today, -1)
   const customDate = form.transaction_date !== today && form.transaction_date !== yesterday
   const isExpense = form.type === 'expense'
 

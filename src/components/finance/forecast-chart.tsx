@@ -26,7 +26,7 @@ interface ForecastChartProps {
 const SERIES_LABELS: Record<string, string> = {
   inflow: 'Inflow',
   outflow: 'Outflow',
-  running_balance: 'Balance',
+  running_balance: 'Cumulative change',
   net: 'Net',
 }
 
@@ -40,7 +40,7 @@ export function ForecastChart({ data, height = 240, showBalance = true, showFlow
   const first = data[0]
   const last = data[data.length - 1]
   const summary = first && last
-    ? `Projected balance: ${formatCompact(first.running_balance)} on ${formatDateShort(first.date)} to ${formatCompact(last.running_balance)} on ${formatDateShort(last.date)}${negativeZone ? `, dipping to ${formatCompact(minBal)}` : ''}`
+    ? `Cumulative change from today ${formatCompact(first.running_balance)} on ${formatDateShort(first.date)} to ${formatCompact(last.running_balance)} on ${formatDateShort(last.date)}${negativeZone ? `, dipping to ${formatCompact(minBal)}` : ''}`
     : 'Cash-flow forecast: no data'
   const animation = chartAnimationProps()
 

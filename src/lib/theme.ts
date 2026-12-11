@@ -10,7 +10,7 @@ export const DEFAULT_THEME: ThemePreference = 'dark'
 export const THEME_PREFERENCES: readonly ThemePreference[] = ['system', 'light', 'dark']
 
 /** <meta name="theme-color"> per resolved theme (status bar / PWA chrome). */
-export const THEME_COLORS: Record<ResolvedTheme, string> = { dark: '#080d19', light: '#f9fafb' }
+export const THEME_COLORS: Record<ResolvedTheme, string> = { dark: '#0d1110', light: '#f7f6f3' }
 
 export function isThemePreference(value: unknown): value is ThemePreference {
   return value === 'system' || value === 'light' || value === 'dark'

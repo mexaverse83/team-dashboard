@@ -14,7 +14,9 @@ import { useResumeRefresh } from '@/hooks/use-resume-refresh'
 import { dispatchFinanceEvent, FINANCE_EVENTS } from '@/lib/finance-events'
 import { enrichTransactions, DEFAULT_CATEGORIES } from '@/lib/finance-utils'
 import { getOwnerName, ownersEqual } from '@/lib/owners'
-import { localDateKey, relativeLocalDateKey } from '@/lib/transaction-entry'
+import Link from 'next/link'
+import { mexicoCityToday, addDaysKey, parseLocalDateKey } from '@/lib/dates'
+import { isCardPayment } from '@/lib/transaction-import'
 import type { FinanceCategory, FinanceTransaction } from '@/lib/finance-types'
 import type { FinanceRule } from '@/lib/finance-rules'
 import { openQuickAdd } from '@/components/finance/quick-add/quick-add-host'
@@ -96,6 +98,7 @@ export default function TransactionsClient() {
         setLedgerComplete(true)
         setDataError('')
       } catch {
+        setLedgerComplete(false)
         setDataError('Could not refresh transactions. Your last loaded list is still shown.')
       }
       setLoading(false)
@@ -151,41 +154,41 @@ export default function TransactionsClient() {
       if (filters.month && !t.transaction_date.startsWith(filters.month)) return false
       if (filters.owner !== 'all' && !ownersEqual(t.owner, filters.owner)) return false
       if (filters.method && (t.payment_method || '') !== filters.method) return false
-      if (q && !(t.merchant?.toLowerCase().includes(q) || t.description?.toLowerCase().includes(q) || t.category?.name.toLowerCase().includes(q))) return false
+      if (q && !(t.merchant?.toLowerCase().includes(q) || t.description?.toLowerCase().includes(q) || t.category?.name.toLowerCase().includes(q) || t.tags?.some(tag=>tag.toLowerCase().includes(q)))) return false
       return true
     })
   }, [transactions, filters, undoDelete.hidden])
 
   const periodSummary = useMemo(() => {
-    const now = new Date()
-    const todayKey = localDateKey(now)
+    const todayKey = mexicoCityToday()
     const month = todayKey.slice(0, 7)
-    const weekStart = relativeLocalDateKey(-((now.getDay() || 7) - 1), now)
+    const weekStart = addDaysKey(todayKey, -((parseLocalDateKey(todayKey).getDay() || 7) - 1))
     let today = 0, week = 0, monthTotal = 0
     for (const t of transactions) {
       if (t.type !== 'expense' || undoDelete.hidden.has(t.id)) continue
       if (t.transaction_date === todayKey) today += t.amount_mxn
       if (t.transaction_date >= weekStart && t.transaction_date <= todayKey) week += t.amount_mxn
-      if (t.transaction_date.startsWith(month)) monthTotal += t.amount_mxn
+      if (t.transaction_date <= todayKey && t.transaction_date.startsWith(month)) monthTotal += t.amount_mxn
     }
     return [['Today', today], ['This week', week], ['This month', monthTotal]] as const
   }, [transactions, undoDelete.hidden])
 
   const exportCsv = () => {
     const header = 'Date,Type,Amount,Currency,Amount MXN,Category,Merchant,Description'
-    const quote = (v: string) => `"${v.replace(/"/g, '""')}"`
-    const rows = transactions.map(t =>
+    const quote = (v: string) => `"${(/^\s*[=+@-]/.test(v) ? "'"+v : v).replace(/"/g, '""')}"`
+    const rows = filtered.map(t =>
       `${t.transaction_date},${t.type},${t.amount},${t.currency},${t.amount_mxn},${quote(t.category?.name || '')},${quote(t.merchant || '')},${quote(t.description || '')}`)
     const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
-    a.href = url; a.download = `transactions-${localDateKey()}.csv`; a.click()
+    a.href = url; a.download = `transactions-${mexicoCityToday()}.csv`; a.click()
     URL.revokeObjectURL(url)
   }
 
   const openEdit = (tx: FinanceTransaction) => openQuickAdd({ editTransaction: tx, onDelete: undoDelete.remove })
   const resetKey = JSON.stringify(filters)
   const pendingDelete = undoDelete.last
+  const needsReview = transactions.filter(t => !undoDelete.hidden.has(t.id) && t.type === 'income' && isCardPayment([t.merchant, t.description].join(' ')))
 
   if (loading) return <div className="h-8 w-48 animate-pulse rounded bg-surface-2" />
 
@@ -194,14 +197,14 @@ export default function TransactionsClient() {
       <Page>
         <PageHeader
           title="Transactions"
-          description="Capture spending fast. Keep every peso accountable."
+          description="Household activity · MXN"
           actions={<>
             {/* Dedupe needs the whole ledger: a statement covers dates older than the first 200 rows. */}
             <Button variant="secondary" onClick={() => setImportOpen(true)} aria-label="Import transactions" disabled={!ledgerComplete}
               title={ledgerComplete ? undefined : 'Loading full history…'}>
               <Upload className="h-4 w-4" aria-hidden="true" /><span className="hidden sm:inline">Import</span>
             </Button>
-            <Button variant="ghost" size="icon" onClick={exportCsv} aria-label="Export transactions" className="hidden sm:inline-flex">
+            <Button variant="ghost" size="icon" disabled={!ledgerComplete} title="Export filtered rows" onClick={exportCsv} aria-label="Export transactions" className="hidden sm:inline-flex">
               <Download className="h-4 w-4" aria-hidden="true" />
             </Button>
             <Button onClick={() => openQuickAdd()} className="flex-1 sm:flex-none">
@@ -217,21 +220,36 @@ export default function TransactionsClient() {
           </div>
         )}
 
-        <section aria-label="Spending so far" className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-2xl border border-border bg-surface">
+        {ledgerComplete ? <section aria-label="Spending so far" className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-2xl border border-border bg-surface">
           {periodSummary.map(([label, amount]) => (
             <div key={label} className="min-w-0 px-3 py-3 sm:px-5 sm:py-4">
               <p className="truncate text-xs font-medium text-fg-tertiary">{label}</p>
               <MoneyText value={amount} className="num-metric mt-1 block !text-left text-base font-semibold text-fg sm:text-xl" />
             </div>
           ))}
-        </section>
+        </section> : !dataError && <p role="status">Checking the rest of your activity…</p>}
 
-        <BbvaStatementCard transactions={transactions} />
+        {ledgerComplete && needsReview.length > 0 && <details className="rounded-2xl border border-warning/40 bg-warning-bg p-4 text-sm">
+          <summary className="cursor-pointer font-semibold">Check {needsReview.length} possible card payment{needsReview.length===1?'':'s'} recorded as income</summary>
+          <p className="my-3">Compare these with your statement before changing the ledger. A transfer to your own card can inflate income.</p>
+          {needsReview.map(t=><button key={t.id} className="plan-row w-full text-left" onClick={()=>openEdit(t)}>
+            <span>{t.transaction_date} · {t.merchant || t.description}</span><MoneyText value={t.amount_mxn}/>
+          </button>)}
+        </details>}
+        <div className="flex flex-wrap items-start gap-x-5 text-sm font-semibold text-primary">
+          {ledgerComplete && <details className="open:w-full">
+            <summary className="cursor-pointer py-3">BBVA statement</summary>
+            <BbvaStatementCard transactions={transactions.filter(t=>!undoDelete.hidden.has(t.id))} />
+          </details>}
+          <Link href="/finance/plan?view=accounts" className="py-3">Transfers</Link>
+          <Link href="/finance/rules" className="py-3">Rules</Link>
+          <Link href="/finance/reports" className="py-3">Reports</Link>
+        </div>
 
         <TransactionFilters value={filters} onChange={updateFilters} categories={categories} />
 
         <div className="rounded-2xl border border-border bg-surface [&>div>section:first-child>header]:rounded-t-2xl">
-          {filtered.length === 0 ? (
+          {!ledgerComplete && filtered.length === 0 ? null : filtered.length === 0 ? (
             <EmptyState icon="inbox" title="No transactions" description={transactions.length ? 'Nothing matches these filters.' : 'Add your first expense to get started.'} />
           ) : (
             <TransactionList transactions={filtered} resetKey={resetKey} onEdit={openEdit} onDelete={undoDelete.remove} />
@@ -239,7 +257,7 @@ export default function TransactionsClient() {
         </div>
 
         <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} categories={categories} rules={rules}
-          existing={transactions} owner={defaultOwner} onImported={() => void fetchAll()} />
+          existing={transactions} owner={defaultOwner} onImported={() => dispatchFinanceEvent(FINANCE_EVENTS.dataChanged, { source: 'finance_transactions' })} />
 
         {pendingDelete && (
           <div role="status" className="animate-fade-up fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-4 right-4 z-[60] flex items-center gap-3 rounded-2xl border border-border bg-surface p-2 pl-4 shadow-card sm:bottom-6 sm:left-auto sm:right-6 sm:w-80">

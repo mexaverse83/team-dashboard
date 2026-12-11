@@ -213,22 +213,16 @@ describe('Debt Planner', () => {
     expect(container.querySelector('.text-rose-600, .text-emerald-600')).toBeNull()
   })
 
-  it('logs a payment with a local-calendar payment_date', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    // 20:30 in Mexico City is already the next day in UTC.
-    vi.setSystemTime(new Date(2026, 9, 28, 20, 30))
+  it('submits one atomic payment with a reviewable principal and interest split', async () => {
+    const request = vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify({ok:true})))
     const Comp = (await import('@/components/finance/debt-client')).default
     render(<Comp />)
     const logButtons = await screen.findAllByRole('button', { name: /Log payment for Credit Card/ })
     fireEvent.click(logButtons[0])
     fireEvent.click(await screen.findByRole('button', { name: 'Log Payment & Update Balance' }))
-    await waitFor(() => {
-      const inserts = vi.mocked(supabase.from).mock.results
-        .filter((_, i) => vi.mocked(supabase.from).mock.calls[i][0] === 'finance_debt_payments')
-        .flatMap(r => (r.value as any).insert.mock.calls)
-      expect(inserts.length).toBeGreaterThanOrEqual(1)
-      expect(inserts[0][0].payment_date).toBe('2026-10-28')
-    })
+    await waitFor(() => expect(request).toHaveBeenCalledWith('/api/finance/payments',expect.objectContaining({method:'POST'})))
+    expect(JSON.parse(String(request.mock.calls.find(c=>c[0]==='/api/finance/payments')![1]!.body))).toMatchObject({action:'debt',id:'d1',balance:45000,amount:2500,interest:1350})
+    request.mockRestore()
   })
 
   it('a failed read shows an error with Retry, not "No debts tracked yet"', async () => {

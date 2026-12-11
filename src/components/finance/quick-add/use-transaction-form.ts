@@ -9,9 +9,10 @@ import type { FinanceTransaction } from '@/lib/finance-types'
 import type { QuickAddPrefill } from '@/lib/finance-events'
 import { applyRules, detectDuplicates } from '@/lib/finance-rules'
 import { BABY_PLAN_TAG } from '@/lib/baby-plan'
+import { mexicoCityToday } from '@/lib/dates'
 import { canonicalOwner } from '@/lib/owners'
 import {
-  categoryMonthlyMedian, localDateKey, looksLikeOneOff, parseEntryAmount, prioritizeCategories,
+  categoryMonthlyMedian, looksLikeOneOff, parseEntryAmount, prioritizeCategories,
   rankMerchantSuggestions, readLastPaymentMethod, spreadCoverage, suggestsBabyTag, writeLastPaymentMethod,
 } from '@/lib/transaction-entry'
 import type { QuickAddData, QuickAddHistoryRow } from './quick-add-data'
@@ -90,17 +91,17 @@ function initialForm(request: QuickAddRequest | null, defaultOwner: string): TxF
     category_id: request?.categoryId ?? '',
     merchant: request?.merchant ?? '',
     description: '',
-    transaction_date: request?.date && /^\d{4}-\d{2}-\d{2}$/.test(request.date) ? request.date : localDateKey(),
+    transaction_date: request?.date && /^\d{4}-\d{2}-\d{2}$/.test(request.date) ? request.date : mexicoCityToday(),
     tags: request?.tags?.length ? serializeTags(request.tags) : '',
     is_recurring: false,
     coverage_start: '',
     coverage_end: '',
     owner,
-    payment_method: readLastPaymentMethod(owner),
+    payment_method: request?.paymentMethod || readLastPaymentMethod(owner),
   }
 }
 
-export type SaveResult = { kind: 'created' | 'updated'; row: QuickAddHistoryRow; type: TxForm['type'] }
+export type SaveResult = { stamp?: string; method?: string; kind: 'created' | 'updated'; row: QuickAddHistoryRow; type: TxForm['type'] }
 
 export function useTransactionForm({ data, defaultOwner, request }: { data: QuickAddData | null; defaultOwner: string; request: QuickAddRequest | null }) {
   const editing = request?.editTransaction ?? null
@@ -228,7 +229,7 @@ export function useTransactionForm({ data, defaultOwner, request }: { data: Quic
     && (!cycle || cycle === 'monthly') && looksLikeOneOff(entryAmount, categoryMedian)
 
   const acceptOneOff = () => {
-    const window = spreadCoverage(form.transaction_date || localDateKey(), 12)
+    const window = spreadCoverage(form.transaction_date || mexicoCityToday(), 12)
     updateForm({ coverage_start: window.start, coverage_end: window.end })
   }
 
@@ -314,15 +315,16 @@ export function useTransactionForm({ data, defaultOwner, request }: { data: Quic
         is_recurring: form.is_recurring,
       }
 
+      const stamp = new Date().toISOString()
       let id: string
       if (editingId) {
-        const { error } = await supabase.from('finance_transactions').update(record).eq('id', editingId)
+        const { error } = await supabase.from('finance_transactions').update({ ...record, updated_at: stamp }).eq('id', editingId)
         if (error) { setSaveError(`Could not save: ${error.message}`); return null }
         id = editingId
         notifyWolff({ kind: 'updated', transaction_id: id, ...event })
       } else {
         id = draftId.current ??= crypto.randomUUID()
-        const { error } = await supabase.from('finance_transactions').insert({ ...record, id })
+        const { error } = await supabase.from('finance_transactions').insert({ ...record, id, updated_at: stamp })
         if (error) {
           setSaveError(error.code === '23505' ? 'This transaction may already be saved. Close this form and check your history before adding another.' : `Could not save: ${error.message}`)
           return null
@@ -341,6 +343,7 @@ export function useTransactionForm({ data, defaultOwner, request }: { data: Quic
       }
       writeLastPaymentMethod(form.owner, form.payment_method)
       return {
+        stamp, method: form.payment_method,
         kind: editingId ? 'updated' : 'created',
         type: form.type,
         row: { id, type: form.type, merchant: form.merchant.trim() || null, description: form.description || null, category_id: form.category_id, amount_mxn: amtMxn, transaction_date: form.transaction_date },

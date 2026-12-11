@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { ChevronDown, Eye, EyeOff, LayoutGrid, Menu, MoreHorizontal, Plus, Search, X } from 'lucide-react'
+import { ChevronDown, Eye, EyeOff, Menu, MoreHorizontal, Plus, Search, X } from 'lucide-react'
 import { FinanceAuthBadge } from './finance-auth-badge'
 import { BrandLogo, WolffAvatar } from './brand-logo'
 import { ThemeToggle } from './ui/theme-toggle'
@@ -11,6 +11,8 @@ import { AutomationStatus } from './finance/automation-status'
 import {
   currentFinanceNavItem,
   homeNavItem,
+  planNavItem,
+  wealthNavItem,
   isFinanceRouteActive,
   isMoreRouteActive,
   moreFinanceSection,
@@ -20,8 +22,7 @@ import {
   type FinanceNavItem,
 } from '@/lib/finance-navigation'
 
-const [activitySection, planSection] = primaryFinanceSections
-const mobileDockItems = [homeNavItem, activitySection.items[0], wolffNavItem, planSection.items[0]]
+const mobileDockItems = [homeNavItem, primaryFinanceSections[0].items[0], planNavItem, wealthNavItem]
 
 // Per-device boolean preferences (localStorage, try/catch, SSR-safe).
 const PREF_EVENT = 'mona:pref-change'
@@ -91,7 +92,7 @@ function NavLink({ item, pathname, onNavigate, compact = false }: {
       href={item.href}
       onClick={onNavigate}
       aria-current={active ? 'page' : undefined}
-      className={`sidebar-link flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm md:min-h-9 ${active ? 'sidebar-link-active' : ''}`}
+      className={`sidebar-link flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm md:min-h-10 ${active ? 'sidebar-link-active' : ''}`}
     >
       {mona ? <WolffAvatar className="h-5 w-5" /> : <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />}
       <span className={compact ? 'text-[0.8125rem] font-medium' : ''}>{item.label}</span>
@@ -100,6 +101,25 @@ function NavLink({ item, pathname, onNavigate, compact = false }: {
 }
 
 function NavSections({ pathname, onNavigate, compact = false }: { pathname: string; onNavigate?: () => void; compact?: boolean }) {
+  if (compact) return (
+    <div className="space-y-1">
+      <NavLink item={homeNavItem} pathname={pathname} />
+      {primaryFinanceSections.map(section => {
+        const [root,...children] = section.items
+        const active = section.items.some(item => isFinanceRouteActive(pathname,item.href))
+        if (section.label === 'Mona') return <div key={section.label} className="mt-5 border-t border-border pt-4">
+          <p className="sidebar-group-label mb-2 px-3 text-label">Mona</p>
+          {section.items.map(item=><NavLink key={item.href} item={item} pathname={pathname}/>)}
+        </div>
+        return <div key={section.label}>
+          <NavLink item={{...root,label:section.label}} pathname={pathname} />
+          {active && <div className="ml-5 border-l border-border pl-2">
+            {children.map(item=><NavLink key={item.href} compact item={item} pathname={pathname}/>)}
+          </div>}
+        </div>
+      })}
+    </div>
+  )
   return (
     <>
       <div className="flex flex-col gap-0.5"><NavLink item={homeNavItem} pathname={pathname} onNavigate={onNavigate} compact={compact} /></div>
@@ -203,9 +223,7 @@ function SidebarNav() {
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   const mobileNavRef = useRef<HTMLElement>(null)
   const currentItem = currentFinanceNavItem(pathname)
-  const dockRoutes = mobileDockItems.map(item => item.href)
-  const otherRouteActive = !dockRoutes.some(href => isFinanceRouteActive(pathname, href))
-  const navScroll = useNavScroll(pathname)
+  const {ref: navRef, style: navStyle, moreBelow} = useNavScroll(pathname)
 
   const closeMobile = useCallback(() => setMobileRoute(null), [])
   const quickAdd = useQuickAdd(closeMobile)
@@ -249,13 +267,13 @@ function SidebarNav() {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5 min-[360px]:gap-2">
-          <AutomationStatus />
+          <Link href="/finance/ask" aria-label="Ask Mona" className="flex h-11 w-11 items-center justify-center rounded-full"><WolffAvatar className="h-8 w-8"/></Link>
           <PrivacyButton />
           <button
             ref={menuButtonRef}
             type="button"
             onClick={toggleMobile}
-            aria-label={mobileOpen ? 'Close finance navigation' : 'Open finance navigation'}
+            aria-label={mobileOpen ? 'Close finance navigation' : 'Open all finance tools'}
             aria-expanded={mobileOpen}
             aria-controls="finance-mobile-menu"
             className="flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-surface-2/60 text-fg hover:bg-surface-3"
@@ -290,19 +308,19 @@ function SidebarNav() {
 
       <nav className="mobile-dock fixed inset-x-0 bottom-0 z-50 flex h-[calc(4.25rem+env(safe-area-inset-bottom))] items-start justify-around px-1 pt-1 pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Quick finance navigation">
         {mobileDockItems.map((item, index) => {
-          const active = isFinanceRouteActive(pathname, item.href)
+          const group = primaryFinanceSections.find(section => section.items[0].href === item.href)
+          const active = group ? group.items.some(child => isFinanceRouteActive(pathname, child.href)) : isFinanceRouteActive(pathname,item.href)
           const Icon = item.icon
-          const mona = item.href === wolffNavItem.href
           const link = (
             <Link
               key={item.href}
               onClick={closeMobile}
               href={item.href}
               aria-current={active ? 'page' : undefined}
-              className={`mobile-dock-link relative flex min-h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 ${active ? 'mobile-dock-link-active' : ''} ${mona ? 'mobile-dock-wolff' : ''}`}
+              className={`mobile-dock-link relative flex min-h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 ${active ? 'mobile-dock-link-active' : ''} `}
             >
-              {active && !mona && <span aria-hidden="true" data-testid="dock-active-indicator" className="absolute -top-1 left-1/2 h-[3px] w-6 -translate-x-1/2 rounded-full bg-current" />}
-              {mona ? <WolffAvatar className="h-7 w-7" /> : <Icon className="h-5 w-5" aria-hidden="true" />}
+              {active && <span aria-hidden="true" data-testid="dock-active-indicator" className="absolute -top-1 left-1/2 h-[3px] w-6 -translate-x-1/2 rounded-full bg-current" />}
+              <Icon className="h-5 w-5" aria-hidden="true" />
               <span className="text-label font-semibold">{item.shortLabel || item.label}</span>
             </Link>
           )
@@ -317,25 +335,13 @@ function SidebarNav() {
             link,
           ]
         })}
-        <button
-          type="button"
-          onClick={toggleMobile}
-          aria-label="Open all finance tools"
-          aria-expanded={mobileOpen}
-          aria-controls="finance-mobile-menu"
-          className={`mobile-dock-link relative flex min-h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 ${otherRouteActive ? 'mobile-dock-link-active' : ''}`}
-        >
-          {otherRouteActive && <span aria-hidden="true" className="absolute -top-1 left-1/2 h-[3px] w-6 -translate-x-1/2 rounded-full bg-current" />}
-          <LayoutGrid className="h-5 w-5" aria-hidden="true" />
-          <span className="text-label font-semibold">More</span>
-        </button>
       </nav>
 
       {/* The nav is the scrolling region; the footer (theme, automation status) stays pinned in view. */}
       <aside className="app-sidebar sticky top-0 hidden h-screen min-h-screen w-60 shrink-0 flex-col overflow-hidden px-4 py-5 md:flex lg:w-[264px]">
         <div className="mb-5 flex shrink-0 items-center gap-3 px-2">
           <BrandLogo className="h-12 w-12" />
-          <div className="min-w-0"><h2 className="text-[15px] font-semibold tracking-tight text-fg">Bernardo + Laura</h2><p className="text-micro font-medium text-fg-tertiary">Our goals, together</p></div>
+          <div className="min-w-0"><h2 className="text-[15px] font-semibold tracking-tight text-fg">Bernardo + Laura</h2><p className="text-label font-medium text-fg-tertiary">Household · MXN</p></div>
         </div>
 
         <button type="button" onClick={quickAdd} data-testid="quick-add-desktop"
@@ -350,7 +356,7 @@ function SidebarNav() {
           <PrivacyButton className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border text-fg-secondary hover:text-fg" />
         </div>
 
-        <nav ref={navScroll.ref} style={navScroll.style} data-more-below={navScroll.moreBelow ? '' : undefined}
+        <nav ref={navRef} style={navStyle} data-more-below={moreBelow ? '' : undefined}
           aria-label="Primary finance navigation" className="sidebar-nav-scroll -mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-2">
           <div>
             <NavSections pathname={pathname} compact />
@@ -363,7 +369,7 @@ function SidebarNav() {
           <FinanceAuthBadge collapsed={false} />
           <AutomationStatus placement="beside" align="start" className="px-0" />
           <div className="flex items-center justify-between gap-2 pl-2">
-            <p className="min-w-0 text-micro leading-tight text-fg-tertiary">v2.2 · Mona Finance</p>
+            <Link href="/finance/settings" className="text-label text-fg-secondary hover:text-primary">Settings</Link>
             <ThemeToggle compact />
           </div>
         </div>

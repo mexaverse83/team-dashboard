@@ -33,7 +33,7 @@ export function RecentActivity({ rows, scopeOwner }: { rows: RecentRow[] | undef
           {[0, 1, 2].map(i => <div key={i} className="h-10 animate-pulse rounded-lg bg-surface-2" />)}
         </div>
       ) : rows.length === 0 ? (
-        <p className="py-4 text-sm text-fg-tertiary">{scopeOwner ? `No transactions from ${scopeOwner} yet this month.` : 'No transactions yet this month.'}</p>
+        <p className="py-4 text-sm text-fg-tertiary">{scopeOwner ? `No transactions from ${scopeOwner} in recent activity.` : 'No transactions in recent activity.'}</p>
       ) : (
         <ul className="-mx-1 divide-y divide-border">
           {rows.map(tx => {

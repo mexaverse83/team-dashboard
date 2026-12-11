@@ -147,7 +147,11 @@ function weekRoom(summary: BriefSummary, today: string, dayOfWeek: number, lang:
     : (lang === 'en' && v?.through_label) || dayLabel(addDaysKey(today, daysThroughSunday - 1), lang)
 
   if (summary.variable && typeof summary.variable.left === 'number') {
-    return { left: summary.variable.left, through, days: Math.max(1, Number(summary.variable.days_left) || daysThroughSunday) }
+    return {
+      left: summary.variable.week_left ?? summary.variable.left,
+      through,
+      days: Math.max(1, summary.variable.week_days_left ?? (Number(summary.variable.days_left) || daysThroughSunday)),
+    }
   }
   const rows = (cm?.budget_vs_actual || []).filter(b => CONTROLLABLE.has(b.category) && !b.is_non_monthly)
   const monthRoom = rows.reduce((s, b) => s + (Number(b.budget) || 0) - (Number(b.spent) || 0), 0)

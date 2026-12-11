@@ -10,10 +10,9 @@ type DailySummary = Omit<SpendingRoomSummary, 'current_month' | 'month_projectio
 export function calculateDailyPlan(summary: DailySummary, westTarget: number | null, weekday = mexicoCityDateParts().dayOfWeek) {
   const room = calculateSpendingRoom(summary)
   const everyday = summary.current_month.budget_vs_actual.filter(b => CONTROLLABLE.has(b.category) && !b.is_non_monthly)
-  // Per-category envelopes floor at 0; `variable_left` is the signed total
-  // (overspend in one category eats the others' room).
-  const remaining = everyday.reduce((sum, b) => sum + Math.max(0, b.budget - b.spent), 0)
+  // Overspending in one envelope reduces the household allowance.
   const variableLeft = Math.round(everyday.reduce((sum, b) => sum + b.budget - b.spent, 0))
+  const remaining = Math.max(0, variableLeft)
   const week = remainingCalendarWeekEnvelope(remaining, room.daysLeft, weekday)
   const savings = summary.month_projection?.projected_savings ?? 0
   const westGap = westTarget == null ? null : Math.max(0, westTarget - savings)

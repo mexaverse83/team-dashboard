@@ -373,41 +373,6 @@ function runRetirementFlags(retirementData: Array<Record<string, unknown>>, mont
   }
 }
 
-// ─── Health Score ───
-// Net worth trend isn't scored until there is snapshot history, so the score
-// is the other five parts (max 90) scaled to 100, and the trend is null.
-const SCORED_MAX = 90
-
-function scoreLabel(total: number): string {
-  return total >= 80 ? 'Good' : total >= 60 ? 'Fair' : 'Needs work'
-}
-
-function westReadinessScore(west: WestAudit | null, westGapPct: number): number {
-  if (west?.feasible === true) return 25
-  if (west?.feasible === false) return westGapPct <= 5 ? 18 : westGapPct <= 15 ? 12 : 5
-  return westGapPct <= 10 ? 25 : westGapPct <= 20 ? 18 : westGapPct <= 30 ? 12 : 5
-}
-
-function calcHealthScore(westScore: number, hasMultipleAssets: boolean, liquidMonths: number, aforeProjectionOk: boolean, debtToIncome: number) {
-  const debtScore = debtToIncome < 0.3 ? 20 : debtToIncome < 0.4 ? 15 : debtToIncome < 0.5 ? 10 : 5
-  const diversityScore = hasMultipleAssets ? 15 : 8
-  const liquidityScore = liquidMonths >= 6 ? 15 : liquidMonths >= 3 ? 10 : liquidMonths >= 1 ? 5 : 0
-  const retirementScore = aforeProjectionOk ? 15 : 8
-  const scored = westScore + debtScore + diversityScore + liquidityScore + retirementScore
-
-  return {
-    total: Math.round((scored / SCORED_MAX) * 100),
-    breakdown: {
-      west_readiness: westScore,
-      debt_health: debtScore,
-      investment_diversity: diversityScore,
-      liquidity: liquidityScore,
-      retirement: retirementScore,
-      net_worth_trend: null as number | null,
-    },
-  }
-}
-
 export async function GET(req: NextRequest) {
   const auth = await authorizeFinanceRequest(req)
   if (!auth.ok) return auth.response
@@ -417,19 +382,20 @@ export async function GET(req: NextRequest) {
     const { client: supabase, degraded } = getAdminClientInfo()
 
     // Parallel data fetch
-    const [cryptoRes, fiRes, reRes, retirementRes, summaryRes] = await Promise.all([
+    const [cryptoRes, fiRes, reRes, retirementRes, snapshotRes, debtRes, stocksRes] = await Promise.all([
       supabase.from('finance_crypto_holdings').select('*'),
       supabase.from('finance_fixed_income').select('*'),
       supabase.from('finance_real_estate').select('*'),
       supabase.from('finance_retirement').select('*'),
-      supabase.from('finance_transactions').select('amount').gte('transaction_date', localDateKey(new Date(now.getFullYear(), now.getMonth() - 3, 1))),
+      supabase.from('finance_net_worth_snapshots').select('*').order('snapshot_date', { ascending: false }).limit(1),
+      supabase.from('finance_debts').select('balance, minimum_payment').eq('is_active', true).gt('balance', 0),
+      supabase.from('finance_stock_holdings').select('*'),
     ])
-
-    // Debt data
-    const { data: debts } = await supabase.from('finance_debts').select('balance, minimum_payment').gt('balance', 0)
-    const { data: emergencyFund } = await supabase.from('finance_emergency_fund').select('current_amount, target_amount').limit(1).single()
-    const { data: income } = await supabase.from('finance_income_sources').select('monthly_amount').eq('is_active', true)
-
+    if ([cryptoRes, fiRes, reRes, retirementRes, snapshotRes, debtRes, stocksRes].some(r => r.error)) {
+      return NextResponse.json({ error: 'Audit inputs are unavailable' }, { status: 503 })
+    }
+    const snapshot = snapshotRes.data?.[0]
+    const debts = debtRes.data
     const fiData = (fiRes.data || []) as Record<string, unknown>[]
     const reData = (reRes.data || []) as Record<string, unknown>[]
     const retirementData = (retirementRes.data || []) as Record<string, unknown>[]
@@ -482,22 +448,14 @@ export async function GET(req: NextRequest) {
 
     // Income and emergency-fund coverage come from the summary, so the audit
     // agrees with the Emergency Fund page (months of ESSENTIALS, not income).
-    const summary = await buildSummary(supabase, { months: 3, now }).catch(e => {
-      console.warn('Investment audit: summary unavailable', e instanceof Error ? e.message : e)
-      return null
-    })
-    const extrasIncome = (income || []).reduce((s, i) => s + (Number(i.monthly_amount) || 0), 0)
-    const monthlyIncome = Number(summary?.cash_flow?.monthly_income) || extrasIncome
+    const summary = await buildSummary(supabase, { months: 3, now, west: false })
+    const monthlyIncome = summary.cash_flow.monthly_income
     const debtBalances = (debts || []).reduce((s, d) => s + (Number(d.balance) || 0), 0)
     const debtMinimums = (debts || []).reduce((s, d) => s + (Number(d.minimum_payment) || 0), 0)
-    const debtToIncome = monthlyIncome > 0 ? debtMinimums / monthlyIncome : 0
+    const debtToIncome = monthlyIncome > 0 ? debtMinimums / monthlyIncome : null
     const emergencyMonths = Number(summary?.emergency_fund?.months_covered) || 0
     const emergencyTargetMonths = Number(summary?.emergency_fund?.target_months) || 6
-    const hasMultipleAssets = [cryptoTotal > 0, fiTotal > 0, reEquity > 0, retirementTotal > 0].filter(Boolean).length >= 3
-
-    // Fetch stocks for PE flags
-    const { data: stocksData } = await supabase.from('finance_stock_holdings').select('*')
-    const peData = (stocksData || []) as Record<string, unknown>[]
+    const peData = (stocksRes.data || []) as Record<string, unknown>[]
     const peCurrentValue = peData.filter(s => s.asset_type === 'private_equity')
       .reduce((sum, s) => sum + (Number(s.shares || 0) * Number(s.current_price_usd || 0) * usdMxn), 0)
     // Public stocks at the live price × shares (cost when unpriced), as the Stocks tab shows them.
@@ -518,7 +476,7 @@ export async function GET(req: NextRequest) {
       lump_sum_amount: lumpSum.amount,
       lump_sum_month: lumpSum.month,
     }
-    runRealEstateFlags(reData, westAudit, findings, now)
+    runRealEstateFlags(reData, westPaid ? westAudit : null, findings, now)
     runFixedIncomeFlags(fiData, findings, now)
     runRetirementFlags(retirementData, monthlyIncome, findings, now)
     runPrivateEquityFlags(peData, findings, now)
@@ -530,14 +488,11 @@ export async function GET(req: NextRequest) {
         severity: 'green',
         category: 'general',
         title: `Emergency fund covers ${emergencyMonths.toFixed(1)} months of expenses`,
-        detail: `$${Number(summary?.emergency_fund?.current ?? emergencyFund?.current_amount ?? 0).toLocaleString()} MXN covers ${emergencyMonths.toFixed(1)} months of essential spending. Target: ${emergencyTargetMonths} months.`,
+        detail: `$${Number(summary.emergency_fund.current).toLocaleString()} MXN covers ${emergencyMonths.toFixed(1)} months of essential spending. Target: ${emergencyTargetMonths} months.`,
         suggestion: 'Emergency fund is healthy. Consider redirecting surplus savings to WEST or investments.',
         action_url: '/finance/emergency-fund',
       })
     }
-
-    // Calc health score
-    const score = calcHealthScore(westReadinessScore(westAudit, westGapPct), hasMultipleAssets, emergencyMonths, true, debtToIncome)
 
     // Sort: red first, then amber, then green
     findings.sort((a, b) => {
@@ -546,23 +501,16 @@ export async function GET(req: NextRequest) {
     })
 
     return withDegradedHeader(NextResponse.json({
-      score: score.total,
-      score_label: scoreLabel(score.total),
-      score_breakdown: score.breakdown,
       findings,
-      net_worth: {
-        total: Math.round(finalNetWorth),
-        by_class: {
-          crypto: Math.round(cryptoTotal),
-          fixed_income: Math.round(fiTotal),
-          real_estate: Math.round(reEquity),
-          retirement: Math.round(retirementTotal),
-          private_equity: Math.round(peCurrentValue),
-        },
-      },
+      net_worth: snapshot ? {
+        date: snapshot.snapshot_date,
+        total: snapshot.net_worth,
+        assets: snapshot.total_assets,
+        liabilities: snapshot.total_liabilities,
+      } : null,
       summary: {
         monthly_income: Math.round(monthlyIncome),
-        debt_to_income: Math.round(debtToIncome * 100),
+        debt_to_income: debtToIncome == null ? null : Math.round(debtToIncome * 100),
         emergency_months: Math.round(emergencyMonths * 10) / 10,
         usd_mxn: Math.round(usdMxn * 100) / 100,
         total_debt: Math.round(debtBalances),

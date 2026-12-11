@@ -12,7 +12,6 @@ import { Page, PageHeader } from '@/components/ui/page'
 import { Card, CardHeader } from '@/components/ui/card'
 import { Stat } from '@/components/ui/stat'
 import { StatusPill } from '@/components/ui/status-pill'
-import { ProgressBar } from '@/components/ui/progress-bar'
 import { CategoryIcon } from '@/components/ui/category-icon'
 import { ErrorState } from '@/components/ui/error-state'
 import { TrendBadge } from '@/components/ui/trend-badge'
@@ -39,8 +38,8 @@ function gradeLabel(g: string) {
 }
 function gradeFromScore(s: number) { return s >= 85 ? 'A' : s >= 70 ? 'B' : s >= 50 ? 'C' : s >= 30 ? 'D' : 'F' }
 
-const FREQ_DIVISOR: Record<string, number> = { weekly: 0.25, biweekly: 0.5, monthly: 1, quarterly: 3, yearly: 12 }
-const monthlyEquivalent = (r: Pick<FinanceRecurring, 'amount' | 'frequency'>) => r.amount / (FREQ_DIVISOR[r.frequency] || 1)
+import { monthlyAverage } from '@/lib/recurring-dates'
+const monthlyEquivalent = (r: Pick<FinanceRecurring, 'amount' | 'frequency'>) => monthlyAverage(r.amount, r.frequency)
 
 /** Weekday rows, Monday first; JS getDay() index for each. */
 export const HEATMAP_WEEKDAYS = [
@@ -138,10 +137,9 @@ export default function AuditClient() {
   const [cryptoRisks, setCryptoRisks] = useState<Risk[]>([])
   const [cryptoValue, setCryptoValue] = useState(0)
   const [investmentAudit, setInvestmentAudit] = useState<{
-    score: number; score_label: string;
-    score_breakdown: Record<string, number | null>;
+    summary?: { debt_to_income: number | null; emergency_months: number }
     findings: Array<{ id: string; severity: string; category: string; title: string; detail: string; suggestion: string; action_url: string }>;
-    net_worth: { total: number; by_class: Record<string, number> };
+    net_worth: { date: string; total: number } | null
   } | null>(null)
 
   const handleLeakTriage = async (recurringId: string, status: 'keep' | 'cancel' | 'later') => {
@@ -187,7 +185,7 @@ export default function AuditClient() {
     setBudgets(budRes.data || [])
     setCategories(catRes.data?.length ? catRes.data : DEFAULT_CATEGORIES as typeof categories)
 
-    // Fetch investment audit (health score + flags)
+    // Fetch the investment checks and latest balance sheet.
     try {
       const invAuditRes = await fetch('/api/finance/audit/investments')
       if (invAuditRes.ok) {
@@ -402,72 +400,22 @@ export default function AuditClient() {
   return (
     <PageTransition>
     <Page>
-      <PageHeader title="Spending Audit" description={`Forensic spending analysis for ${monthLabel}`} actions={monthNav} />
+      <PageHeader title="Spending Audit" description={`Changes and items to review for ${monthLabel}`} actions={monthNav} />
 
       {loadError && (
         <Card><ErrorState compact title="Couldn't load this month's transactions" body="Totals below may be incomplete." onRetry={() => { void fetchData() }} /></Card>
       )}
 
-      {/* ── FINANCIAL HEALTH SCORE ── */}
-      {investmentAudit && (() => {
-        const score = investmentAudit.score
-        const tone: Tone = score >= 80 ? 'positive' : score >= 60 ? 'warning' : 'negative'
-        // One vocabulary: the API's label (Good ≥80 · Fair ≥60 · Needs work).
-        const scoreLabel = investmentAudit.score_label || (score >= 80 ? 'Good' : score >= 60 ? 'Fair' : 'Needs work')
-        const catConfig: { key: string; label: string; max: number }[] = [
-          { key: 'west_readiness', label: 'WEST Readiness', max: 25 },
-          { key: 'debt_health', label: 'Debt Health', max: 20 },
-          { key: 'investment_diversity', label: 'Investment Diversity', max: 15 },
-          { key: 'liquidity', label: 'Liquidity', max: 15 },
-          { key: 'retirement', label: 'Retirement Progress', max: 15 },
-          { key: 'net_worth_trend', label: 'Net Worth Trend', max: 10 },
-        ]
-        return (
-          <Card>
-            <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:gap-8">
-              <div className="flex shrink-0 flex-col items-center gap-2 sm:items-start">
-                <div className="relative h-28 w-28">
-                  <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" aria-hidden="true">
-                    <circle cx="50" cy="50" r="40" fill="none" stroke="hsl(var(--surface-3))" strokeWidth="10" />
-                    <circle cx="50" cy="50" r="40" fill="none" stroke={`hsl(var(--${tone}))`} strokeWidth="10" strokeLinecap="round"
-                      strokeDasharray={`${(score / 100) * 251.2} 251.2`} className="transition-all duration-700" />
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center" role="img" aria-label={`Financial health score ${score} of 100`}>
-                    <span className="num-metric text-2xl font-semibold text-fg" data-privacy-exempt>{score}</span>
-                    <span className="text-micro text-fg-tertiary">/ 100</span>
-                  </div>
-                </div>
-                <StatusPill tone={tone}>{scoreLabel}</StatusPill>
-              </div>
-              <div className="min-w-0 flex-1 space-y-3">
-                <h3 className="text-[0.9375rem] font-semibold text-fg">Financial Health Score</h3>
-                {catConfig.map(cat => {
-                  const raw = investmentAudit.score_breakdown[cat.key]
-                  if (raw == null) {
-                    return (
-                      <div key={cat.key} className="flex items-center justify-between">
-                        <span className="text-label font-medium text-fg-secondary">{cat.label}</span>
-                        <span className="text-label text-fg-tertiary">Not scored yet</span>
-                      </div>
-                    )
-                  }
-                  const val = raw
-                  const pct = (val / cat.max) * 100
-                  return (
-                    <div key={cat.key}>
-                      <div className="mb-1 flex items-center justify-between">
-                        <span className="text-label font-medium text-fg">{cat.label}</span>
-                        <span className="num text-label text-fg-secondary">{val}/{cat.max} pts</span>
-                      </div>
-                      <ProgressBar value={val} max={cat.max} tone={pct >= 80 ? 'positive' : pct >= 60 ? 'warning' : 'negative'} label={cat.label} valueText={`${val} of ${cat.max} points`} />
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          </Card>
-        )
-      })()}
+      {investmentAudit?.summary && (
+        <Card>
+          <h2 className="mb-4 font-semibold">Household checks</h2>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Stat label="Net worth" money value={formatMoney(investmentAudit.net_worth?.total)} hint={investmentAudit.net_worth?.date || 'No snapshot'} />
+            <Stat label="Debt payments / income" value={investmentAudit.summary.debt_to_income == null ? 'Unknown' : investmentAudit.summary.debt_to_income + '%'} hint="Monthly minimums" />
+            <Stat label="Emergency cover" value={investmentAudit.summary.emergency_months + ' mo'} hint="Essential expenses" />
+          </div>
+        </Card>
+      )}
 
       {/* KPIs — values neutral; tone lives on the comparison */}
       <Card>
@@ -480,7 +428,7 @@ export default function AuditClient() {
             tone={prevSpend > 0 && Math.abs(spendDelta) >= 1 ? (spendDelta > 0 ? 'negative' : 'positive') : 'neutral'}
             hint={prevSpend > 0 ? 'vs last month' : monthLabel}
           />
-          <Stat label="Leaks Found" value={String(leaks.length)} hint={`${formatMoney(totalLeakAmount)}/mo wasted`} tone={leaks.length > 0 ? 'warning' : 'neutral'} />
+          <Stat label="Leaks Found" value={String(leaks.length)} hint={`${formatMoney(totalLeakAmount)}/mo to review`} tone={leaks.length > 0 ? 'warning' : 'neutral'} />
           <Stat label="Savings Potential" money value={formatMoney(totalSavings)} hint="/mo across all tiers" />
           <Stat
             label="Spending grade"
