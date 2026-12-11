@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { Inter, Space_Grotesk } from "next/font/google"
 import "./globals.css"
+import "./board.css"
 import { Sidebar } from "@/components/Sidebar"
 import { CommandPalette } from "@/components/command-palette"
 import { PwaRegister } from "@/components/pwa-register"
@@ -42,7 +43,7 @@ export const metadata: Metadata = {
 }
 
 export const viewport = {
-  // Default (dark) chrome; the init script swaps it for a saved Light choice.
+  // Default (dark) chrome; the init script swaps it for the saved theme.
   themeColor: THEME_COLORS.dark,
   width: 'device-width',
   initialScale: 1,

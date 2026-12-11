@@ -483,7 +483,7 @@ export default function EmergencyFundClient() {
                       ariaLabel={q.question}
                       size="sm"
                       fullWidth
-                      className="flex-wrap"
+                      className="flex-wrap [&_button]:h-auto [&_button]:min-h-11 [&_button]:min-w-[6.5rem] [&_button]:whitespace-normal [&_button]:px-2 [&_button]:py-1.5"
                       value={String(riskAnswers[q.id as keyof RiskAnswers] ?? '')}
                       onChange={v => setRiskAnswers(prev => ({ ...prev, [q.id]: Number(v) }))}
                       options={q.options.map(o => ({ value: String(o.value), label: o.label }))}

@@ -147,7 +147,11 @@ export default function SubscriptionsClient() {
     setLoading(false)
   }, [])
 
-  useEffect(() => { void fetchData() }, [fetchData])
+  useEffect(() => {
+    let cancelled = false
+    queueMicrotask(() => { if (!cancelled) void fetchData() })
+    return () => { cancelled = true }
+  }, [fetchData])
   useResumeRefresh(fetchData)
 
   const today = mexicoCityToday()
@@ -365,7 +369,7 @@ export default function SubscriptionsClient() {
           ))}
         </section>
 
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <section className="overflow-hidden rounded-2xl border border-border bg-surface" aria-labelledby="subs-heading">
             <div className="flex items-center justify-between border-b border-border px-4 py-3">
               <h2 id="subs-heading" className="text-base font-semibold text-fg">All subscriptions</h2>
@@ -383,8 +387,8 @@ export default function SubscriptionsClient() {
                     <li key={sub.id} className={cn('group flex items-center gap-1 pr-2', !sub.is_active && 'opacity-70')}>
                       <button type="button" onClick={() => openEdit(sub)}
                         aria-label={`Edit ${sub.name}, ${formatMoney(sub.amount)} ${FREQUENCY_LABEL[sub.frequency]?.toLowerCase() ?? sub.frequency}${due ? `, next ${formatDateShort(due)}` : ''}`}
-                        className="flex min-h-[60px] min-w-0 flex-1 items-center gap-3 px-4 py-2.5 text-left hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none">
-                        <CategoryIcon name={sub.category?.name} itemName={sub.name} emoji={sub.category?.icon} colorIndex={sub.category?.sort_order ?? 0} size={36} className="rounded-xl" />
+                        className="flex min-h-[60px] min-w-0 flex-1 items-center gap-2 px-2 py-2.5 sm:gap-3 sm:px-4 text-left hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none">
+                        <CategoryIcon name={sub.category?.name} itemName={sub.name} emoji={sub.category?.icon} colorIndex={sub.category?.sort_order ?? 0} size={36} className="hidden rounded-xl min-[400px]:inline-flex" />
                         <span className="min-w-0 flex-1">
                           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
                             <span className="truncate text-[0.9375rem] font-medium text-fg">{sub.name}</span>

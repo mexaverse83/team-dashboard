@@ -130,7 +130,7 @@ export function Accounts({ plan, forecast, today }: { plan: Planner; forecast?: 
           any untracked card balances before relying on coverage.
         </p>
       </div>
-      <Card className="xl:col-span-2">
+      <Card id="schedule" className="scroll-mt-20 xl:col-span-2">
         <CardHeader
           title="Payments & transfers"
           description="Add an obligation missing from the calendar or record a completed move between accounts."

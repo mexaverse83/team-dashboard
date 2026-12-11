@@ -67,6 +67,7 @@ export function Segmented<T extends string>({ options, value, onChange, ariaLabe
             role="radio"
             aria-checked={checked}
             aria-label={option.ariaLabel}
+            title={option.ariaLabel}
             disabled={option.disabled}
             tabIndex={index === selectedIndex ? 0 : -1}
             onClick={() => onChange(option.value)}

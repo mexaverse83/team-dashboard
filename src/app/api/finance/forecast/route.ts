@@ -8,9 +8,10 @@ import { deriveIncomeBaseline, median } from '@/lib/household-metrics'
 import { addDaysKey, addMonthsKey, daysInMonth, mexicoCityToday } from '@/lib/dates'
 import { fetchAllRows } from '@/lib/supabase-fetch-all'
 import { ConfigError, configErrorResponse, getAdminClientInfo, withDegradedHeader } from '@/lib/supabase-admin'
-import { hasTag, isWestPayment, txAmount, WINDFALL_TAG, type TxRow } from '@/lib/summary/history'
+import { hasTag, isWestPayment, txAmount, WINDFALL_TAG } from '@/lib/summary/history'
 import { remainingBabyEvents } from '@/lib/summary/plans'
 import { monthlyRecurringIncomeMxn, recurringIncomeForMonth, recurringIncomeMxn, recurringIncomePayDate } from '@/lib/recurring-income'
+import { monthPayments, type PaymentTransaction } from '@/lib/payment-board'
 import { incomeUsdMxn } from '@/lib/server/income-fx'
 
 type ForecastEvent = {
@@ -53,6 +54,7 @@ export async function GET(req: NextRequest) {
   const startingBalance = Number.isFinite(requestedBalance) ? requestedBalance : 0
   const owner = req.nextUrl.searchParams.get('owner') // optional filter
 
+  const includePayments = !owner && req.nextUrl.searchParams.get('payments') === '1'
   let supabase, degraded
   try {
     ({ client: supabase, degraded } = getAdminClientInfo())
@@ -72,8 +74,10 @@ export async function GET(req: NextRequest) {
       supabase.from('finance_recurring').select('*').eq('is_active', true),
       supabase.from('finance_recurring_income').select('*').eq('active', true),
       supabase.from('finance_income_sources').select('*').eq('is_active', true),
-      fetchAllRows<TxRow>((from, to) => supabase.from('finance_transactions')
-        .select('id,transaction_date,type,amount_mxn,amount,category_id,merchant,tags')
+      fetchAllRows<PaymentTransaction>((from, to) => supabase.from('finance_transactions')
+        .select<string, PaymentTransaction>(includePayments
+          ? 'id,transaction_date,type,amount_mxn,amount,category_id,merchant,tags,recurring_id,installment_id,owner'
+          : 'id,transaction_date,type,amount_mxn,amount,category_id,merchant,tags')
         .gte('transaction_date', `${addMonthsKey(month, -5)}-01`).lte('transaction_date', today)
         .order('transaction_date').order('id').range(from, to), 1000, 20000, true),
       supabase.from('finance_installments').select('*').eq('is_active', true),
@@ -87,7 +91,7 @@ export async function GET(req: NextRequest) {
   if (!results || results.some(r => !Array.isArray(r) && r.error)) {
     return NextResponse.json({ error: 'Forecast data is temporarily unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
   }
-  const [recurringRes, recurringIncomeRes, incomeSourcesRes, txRows, installmentsRes, debtsRes, targetsRes, categoriesRes] = results as [any, any, any, TxRow[], any, any, any, any]
+  const [recurringRes, recurringIncomeRes, incomeSourcesRes, txRows, installmentsRes, debtsRes, targetsRes, categoriesRes] = results as [any, any, any, PaymentTransaction[], any, any, any, any]
   const recurring: any[] = recurringRes.data || []
   const recurringIncome: any[] = recurringIncomeRes.data || []
   const incomeSources: any[] = incomeSourcesRes.data || []
@@ -306,6 +310,7 @@ export async function GET(req: NextRequest) {
 
   return withDegradedHeader(NextResponse.json({
     period: { start: today, end: horizon, days },
+    ...(includePayments ? { payments: monthPayments(today, events, recurring, txRows, catName) } : {}),
     starting_balance: startingBalance,
     series,
     events: events.filter(e => e.date >= today && e.date <= lastDay),

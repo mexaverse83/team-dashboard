@@ -119,7 +119,8 @@ export default function TransactionsClient() {
         // fetchAll below reports errors.
       }
     })()
-    void fetchAll()
+    // Skip the full scan if this mount is cancelled before initialization.
+    queueMicrotask(() => { if (!cancelled) void fetchAll() })
     loadQuickAddData().then(d => { if (!cancelled) setRules(d.rules) }).catch(() => {})
     return () => { cancelled = true }
   }, [applyData, fetchAll])
@@ -248,7 +249,7 @@ export default function TransactionsClient() {
 
         <TransactionFilters value={filters} onChange={updateFilters} categories={categories} />
 
-        <div className="rounded-2xl border border-border bg-surface [&>div>section:first-child>header]:rounded-t-2xl">
+        <div className="transaction-panel rounded-2xl border border-border bg-surface [&>div>section:first-child>header]:rounded-t-2xl">
           {!ledgerComplete && filtered.length === 0 ? null : filtered.length === 0 ? (
             <EmptyState icon="inbox" title="No transactions" description={transactions.length ? 'Nothing matches these filters.' : 'Add your first expense to get started.'} />
           ) : (

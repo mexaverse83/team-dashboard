@@ -94,7 +94,7 @@ export function InvestmentsClient({ initialTab }: { initialTab?: string }) {
       {failedSources.length > 0 && <SourceError what={failedSources.join(', ')} onRetry={retry} />}
 
       <Tabs value={activeTab} onValueChange={selectTab}>
-        <div className="-mx-4 overflow-x-auto px-4 [mask-image:linear-gradient(to_right,#000_calc(100%-2rem),transparent)] [scrollbar-width:none] sm:mx-0 sm:px-0 sm:[mask-image:none]">
+        <div className="-mx-3 overflow-x-auto px-3 min-[360px]:-mx-4 min-[360px]:px-4 [mask-image:linear-gradient(to_right,#000_calc(100%-2rem),transparent)] [scrollbar-width:none] sm:mx-0 sm:px-0 sm:[mask-image:none]">
           <TabsList aria-label="Investment views" className="w-max max-w-none overflow-visible">
             {INVESTMENT_TABS.map(tab => (
               <TabsTrigger key={tab} value={tab} className="relative shrink-0">

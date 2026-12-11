@@ -126,3 +126,32 @@ describe('the Dec 2026 USD salary switch', () => {
     expect(income.map((e: Ev) => [e.source_id, e.date, e.amount_mxn])).toEqual([['usd', '2026-12-01', 138300], ['usd', '2027-01-01', 138300]])
   })
 })
+
+describe('monthly payment board', () => {
+  it('uses posted amounts and exact bill dates without changing the forecast', async () => {
+    state.tables.finance_recurring = [
+      { id: 'r', name: 'Internet', next_due_date: '2026-01-24', frequency: 'weekly', amount: 200, category_id: 'u' },
+      { id: 's', name: 'Gas', next_due_date: '2026-01-22', frequency: 'monthly', amount: 50 },
+    ]
+    state.tables.finance_categories = [{ id: 'u', name: 'Utilities' }]
+    state.tables.finance_transactions = [
+      { type: 'expense', recurring_id: 'r', transaction_date: '2026-01-24', amount_mxn: 180, owner: 'laura' },
+      { type: 'expense', recurring_id: 'r', transaction_date: '2026-01-31', amount_mxn: 195 },
+      { type: 'expense', recurring_id: 'r', transaction_date: '2025-12-15', amount_mxn: 100 },
+      { type: 'expense', transaction_date: '2026-01-31', merchant: 'Gas', amount_mxn: 50 },
+    ]
+    const original = await forecast(31)
+    expect(original.payments).toBeUndefined()
+    const data = await (await GET(new NextRequest('http://localhost/api/finance/forecast?days=31&payments=1'))).json()
+    expect(data.series).toEqual(original.series)
+    expect(data.summary).toEqual(original.summary)
+    expect(data.payments.filter((row: Ev) => row.name === 'Internet')).toEqual([
+      expect.objectContaining({ date: '2026-01-24', amount: 180, status: 'Paid', owner: 'laura' }),
+      expect.objectContaining({ date: '2026-01-31', amount: 195, status: 'Paid' }),
+    ])
+    expect(data.payments).toContainEqual(expect.objectContaining({ name: 'Gas', status: 'Overdue', amount: 50 }))
+    expect(data.payments.every((row: Ev) => row.date.startsWith('2026-01'))).toBe(true)
+    const scoped = await (await GET(new NextRequest('http://localhost/api/finance/forecast?payments=1&owner=Laura'))).json()
+    expect(scoped.payments).toBeUndefined()
+  })
+})

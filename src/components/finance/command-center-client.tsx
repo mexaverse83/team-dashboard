@@ -23,6 +23,7 @@ import { formatCompact, formatDateShort, formatDelta, formatWeekdayShort } from 
 import { canonicalOwner, ownersEqual } from '@/lib/owners'
 import { cn } from '@/lib/utils'
 import type { Summary, Forecast } from './command-center/types'
+import { DashboardWidgets } from './command-center/board-widgets'
 import { KpiCard, SectionHeader } from './command-center/ui'
 import { BabyProgressCard, EducationFundCard, WestProgressCard } from './command-center/plans'
 import { resolveWestPlan } from './command-center/west-plan'
@@ -199,30 +200,23 @@ export default function CommandCenterClient() {
         highlightOwner={scopeOwner}
       />
 
-      {/* Mobile: one column in priority order; desktop: two columns. */}
-      <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-start lg:gap-5">
-        <div className="contents lg:flex lg:flex-col lg:gap-5">
-
-
-          <div className="order-3">
-            <WolffWidget insights={insightsQ.error ? null : insightsQ.data} proactive={proactive} summary={summary} loading={insightsQ.loading} overBudgetShown={attentionCategories.length > 0} />
-          </div>
-          <div className="order-7"><RecentActivity rows={recentRows} scopeOwner={scopeOwner} /></div>
-        </div>
-        <div className="contents lg:flex lg:flex-col lg:gap-5">
-          <div className="order-4 grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(210px,1fr))]">
+      <DashboardWidgets
+        mona={<WolffWidget insights={insightsQ.error ? null : insightsQ.data} proactive={proactive} summary={summary} loading={insightsQ.loading} overBudgetShown={attentionCategories.length > 0} />}
+        activity={<RecentActivity rows={recentRows} scopeOwner={scopeOwner} />}
+        plans={
+          <div className="grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(210px,1fr))]">
             <WestProgressCard plan={westPlan} />
             <BabyProgressCard plan={baby ?? undefined} />
           </div>
-          <div className="order-5"><BudgetWatch summary={summary} exclude={attentionCategories} /></div>
-          <div className="order-6">
-            <Card>
-              <SectionHeader title="Next 14 days" subtitle="Bills, income and plan events" action={{ label: 'Manage', href: '/finance/plan?view=calendar' }} />
-              {events ? <BillsTimeline events={events} moreHref="/finance/plan?view=calendar" daysAhead={14} maxItems={6} today={today} /> : forecastQ.error ? <p className="py-4 text-sm text-fg-tertiary">Upcoming bills unavailable. Refresh to retry.</p> : <div className="h-24 animate-pulse rounded-lg bg-surface-2" aria-label="Loading upcoming bills" />}
-            </Card>
-          </div>
-        </div>
-      </div>
+        }
+        budgets={<BudgetWatch summary={summary} exclude={attentionCategories} />}
+        schedule={
+          <Card>
+            <SectionHeader title="Next 14 days" subtitle="Bills, income and plan events" action={{ label: 'Manage', href: '/finance/plan?view=calendar' }} />
+            {events ? <BillsTimeline events={events} moreHref="/finance/plan?view=calendar" daysAhead={14} maxItems={6} today={today} /> : forecastQ.error ? <p className="py-4 text-sm text-fg-tertiary">Upcoming bills unavailable. Refresh to retry.</p> : <div className="h-24 animate-pulse rounded-lg bg-surface-2" aria-label="Loading upcoming bills" />}
+          </Card>
+        }
+      />
 
       <details className="group rounded-xl border border-border bg-surface">
         <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 sm:px-5 [&::-webkit-details-marker]:hidden">

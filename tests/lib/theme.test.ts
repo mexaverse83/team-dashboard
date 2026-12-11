@@ -17,6 +17,22 @@ afterEach(() => {
 })
 
 describe('theme preference', () => {
+  it('restores Board before first paint with light controls and its own browser color', () => {
+    const meta = document.createElement('meta')
+    meta.name = 'theme-color'
+    document.head.appendChild(meta)
+    writeThemePreference('board')
+    new Function(THEME_INIT_SCRIPT)()
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(document.documentElement.dataset.themePref).toBe('board')
+    expect(document.documentElement.style.colorScheme).toBe('light')
+    expect(meta.content).toBe('#eef1ff')
+    applyThemePreference('light')
+    expect(document.documentElement.dataset.themePref).toBe('light')
+    expect(meta.content).toBe('#f7f6f3')
+    meta.remove()
+  })
+
   it('defaults to dark (NU-1)', () => {
     expect(DEFAULT_THEME).toBe('dark')
     expect(readThemePreference()).toBe('dark')

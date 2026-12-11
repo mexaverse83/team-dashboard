@@ -50,7 +50,7 @@ export function WidgetInstallCard({ className }: { className?: string }) {
         description="Home-screen and lock-screen widgets for iPhone, via the free Scriptable app. Numbers refresh about every 30 minutes and match this dashboard."
       />
 
-      <div className="grid gap-5 md:grid-cols-[minmax(0,364px)_minmax(0,1fr)] md:items-start md:gap-8">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,364px)_minmax(0,1fr)] lg:items-start lg:gap-8">
         <figure className="flex w-full max-w-[364px] flex-col gap-2">
           {/* One preview at native size, matching the app's theme (dark unless data-theme=light). */}
           <Image src={WIDGET_PREVIEW.dark} alt={PREVIEW_ALT} width={WIDGET_PREVIEW.width} height={WIDGET_PREVIEW.height} unoptimized className="h-auto w-full rounded-[22px] shadow-[0_1px_3px_rgba(0,0,0,0.5)] [[data-theme=light]_&]:hidden" />

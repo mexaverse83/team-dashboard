@@ -143,7 +143,11 @@ export default function BudgetsClient() {
     }
   }, [monthStr])
 
-  useEffect(() => { void fetchData() }, [fetchData])
+  useEffect(() => {
+    let cancelled = false
+    queueMicrotask(() => { if (!cancelled) void fetchData() })
+    return () => { cancelled = true }
+  }, [fetchData])
   useResumeRefresh(fetchData)
 
   const changeMonth = (delta: number) => {
@@ -317,7 +321,7 @@ export default function BudgetsClient() {
                 : left >= 0 ? `${formatMoney(left)} left` : `${formatMoney(-left)} over`
               const href = `/finance/transactions?category=${b.category_id}&month=${monthStr}`
               return (
-                <li key={b.id} className={cn('group relative flex flex-col rounded-2xl border bg-surface p-4 transition-colors hover:border-border-strong', status.tone === 'negative' ? 'border-negative/40' : 'border-border')}>
+                <li key={b.id} data-budget={status.label} className={cn('group relative flex flex-col rounded-2xl border bg-surface p-4 transition-colors hover:border-border-strong', status.tone === 'negative' ? 'border-negative/40' : 'border-border')}>
                   <Link href={href} className="absolute inset-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))]"
                     aria-label={`${name}: ${formatMoney(b.spent)} of ${formatMoney(b.amount)}, ${status.pct}% — ${detail}. View transactions`} />
                   <div className="pointer-events-none flex items-center gap-3">

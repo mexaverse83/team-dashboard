@@ -4,8 +4,9 @@
 // with totals, the whole row is the edit button, delete is a swipe (touch)
 // or a hover/focus action (desktop), and rows stream in 50 at a time.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { RefreshCw, Trash2 } from 'lucide-react'
+import { ChevronDown, RefreshCw, Trash2 } from 'lucide-react'
 import type { FinanceTransaction } from '@/lib/finance-types'
+import { useThemePreference } from '@/components/ui/theme-toggle'
 import { CategoryIcon } from '@/components/ui/category-icon'
 import { OwnerAvatar } from '@/components/ui/owner-avatar'
 import { MoneyText } from '@/components/ui/money-text'
@@ -28,6 +29,7 @@ export function rowAriaLabel(tx: FinanceTransaction): string {
 }
 
 interface RowProps {
+  board: boolean
   tx: FinanceTransaction
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -35,7 +37,7 @@ interface RowProps {
   onDelete: (tx: FinanceTransaction) => void
 }
 
-function TransactionRow({ tx, open, onOpenChange, onEdit, onDelete }: RowProps) {
+function TransactionRow({ board, tx, open, onOpenChange, onEdit, onDelete }: RowProps) {
   const [drag, setDrag] = useState<number | null>(null)
   const start = useRef<{ x: number; y: number; horizontal: boolean | null } | null>(null)
   const swiped = useRef(false)
@@ -82,7 +84,7 @@ function TransactionRow({ tx, open, onOpenChange, onEdit, onDelete }: RowProps) 
       >
         <button type="button" aria-label={rowAriaLabel(tx)}
           onClick={() => { if (swiped.current) { swiped.current = false; return } if (open) { onOpenChange(false); return } onEdit(tx) }}
-          className="flex min-h-[60px] min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none sm:px-4">
+          className="transaction-edit flex min-h-[60px] min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none sm:px-4">
           <CategoryIcon name={tx.category?.name} itemName={tx.merchant} emoji={tx.category?.icon} colorIndex={tx.category?.sort_order ?? 0} size={36} className="rounded-xl" />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-1.5">
@@ -91,11 +93,16 @@ function TransactionRow({ tx, open, onOpenChange, onEdit, onDelete }: RowProps) 
             </span>
             <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-fg-tertiary">
               <span className="truncate">{tx.category?.name || 'Uncategorized'}</span>
-              {method && <><span aria-hidden="true">·</span><span className="shrink-0">{method.short}</span></>}
+              {method && <><span className="method-inline" aria-hidden="true">·</span><span className="method-inline shrink-0">{method.short}</span></>}
               {tx.description && <span className="hidden min-w-0 truncate lg:inline"><span aria-hidden="true">· </span>{tx.description}</span>}
             </span>
           </span>
-          <span className="flex shrink-0 flex-col items-end gap-1">
+          {board && <>
+            <span className="transaction-cell"><OwnerAvatar owner={tx.owner} size={25} /></span>
+            <span className="transaction-cell board-status" data-status={tx.type}>{tx.type === 'expense' ? 'Expense' : 'Income'}</span>
+            <span className="transaction-cell">{method?.short || '—'}</span>
+          </>}
+          <span className="transaction-amount flex shrink-0 flex-col items-end gap-1">
             <MoneyText value={tx.amount_mxn} sign={tx.type === 'income' ? 'always' : 'never'}
               className={cn('num-metric text-[0.9375rem] font-semibold', tx.type === 'income' ? 'text-positive' : 'text-fg')} />
             <OwnerAvatar owner={tx.owner} size={18} />
@@ -119,6 +126,8 @@ export interface TransactionListProps {
 }
 
 export function TransactionList({ transactions, resetKey, onEdit, onDelete }: TransactionListProps) {
+  const [theme] = useThemePreference()
+  const board = theme === 'board'
   const [visible, setVisible] = useState(PAGE_CHUNK)
   const [openRow, setOpenRow] = useState<string | null>(null)
   const [lastReset, setLastReset] = useState(resetKey)
@@ -145,29 +154,46 @@ export function TransactionList({ transactions, resetKey, onEdit, onDelete }: Tr
   }, [hasMore, visible])
 
   return (
-    <div>
+    <div className={board ? 'board-groups transaction-groups' : undefined}>
       {groups.map(group => {
         const { spent, received } = totals.get(group.date) ?? group
-        return (
+        const heading = (
+          <>
+            <h3 id={`day-${group.date}`} className="text-xs font-semibold text-fg">
+              {group.label}{group.sublabel && <span className="font-normal text-fg-tertiary"> · {group.sublabel}</span>}
+            </h3>
+            <span className="text-xs text-fg-tertiary">
+              {spent > 0 && <MoneyText value={spent} className="text-fg-secondary" />}
+              {spent > 0 && received > 0 && ' · '}
+              {received > 0 && <MoneyText value={received} sign="always" className="text-positive" />}
+            </span>
+          </>
+        )
+        const rows = (
+          <ul className="divide-y divide-border">
+            {group.items.map(tx => (
+              <TransactionRow board={board} key={tx.id} tx={tx} open={openRow === tx.id}
+                onOpenChange={o => setOpenRow(o ? tx.id : null)} onEdit={onEdit}
+                onDelete={t => { setOpenRow(null); onDelete(t) }} />
+            ))}
+          </ul>
+        )
+        return board ? (
+          <details key={group.date} open>
+            <summary><ChevronDown aria-hidden="true" />{heading}</summary>
+            <div className="board-table">
+              <div className="transaction-head board-head" aria-hidden="true">
+                <span>Transaction</span><span>Owner</span><span>Type</span><span>Method</span><span>Amount</span>
+              </div>
+              {rows}
+            </div>
+          </details>
+        ) : (
           <section key={group.date} aria-labelledby={`day-${group.date}`}>
-            {/* sm:pr-16 lines the total up with row amounts (px-4 + the 48px hover-delete column). */}
             <header className="sticky top-[calc(4rem+env(safe-area-inset-top))] z-[5] flex items-baseline justify-between gap-3 border-b border-border bg-surface/95 px-3 py-2 backdrop-blur sm:pl-4 sm:pr-16 md:top-0">
-              <h3 id={`day-${group.date}`} className="text-xs font-semibold text-fg">
-                {group.label}{group.sublabel && <span className="font-normal text-fg-tertiary"> · {group.sublabel}</span>}
-              </h3>
-              <span className="text-xs text-fg-tertiary">
-                {spent > 0 && <MoneyText value={spent} className="text-fg-secondary" />}
-                {spent > 0 && received > 0 && ' · '}
-                {received > 0 && <MoneyText value={received} sign="always" className="text-positive" />}
-              </span>
+              {heading}
             </header>
-            <ul className="divide-y divide-border">
-              {group.items.map(tx => (
-                <TransactionRow key={tx.id} tx={tx} open={openRow === tx.id}
-                  onOpenChange={o => setOpenRow(o ? tx.id : null)} onEdit={onEdit}
-                  onDelete={t => { setOpenRow(null); onDelete(t) }} />
-              ))}
-            </ul>
+            {rows}
           </section>
         )
       })}

@@ -1,19 +1,14 @@
-// Theme preference (NU-1): Dark ("Wolff Midnight") is the default; Light and
-// System are opt-in through <ThemeToggle/>. The preference lives in
-// localStorage; <html data-theme> always carries the RESOLVED theme
-// ('light' | 'dark') so CSS needs only [data-theme=light] overrides.
-export type ThemePreference = 'system' | 'light' | 'dark'
+// Board uses light native controls and the shared light base. The preference
+// selects its own palette, chrome color and layouts without changing System.
+export const THEME_PREFERENCES = ['system', 'light', 'dark', 'board'] as const
+export type ThemePreference = typeof THEME_PREFERENCES[number]
 export type ResolvedTheme = 'light' | 'dark'
-
 export const THEME_STORAGE_KEY = 'mona:theme'
 export const DEFAULT_THEME: ThemePreference = 'dark'
-export const THEME_PREFERENCES: readonly ThemePreference[] = ['system', 'light', 'dark']
-
-/** <meta name="theme-color"> per resolved theme (status bar / PWA chrome). */
-export const THEME_COLORS: Record<ResolvedTheme, string> = { dark: '#0d1110', light: '#f7f6f3' }
+export const THEME_COLORS = { dark: '#0d1110', light: '#f7f6f3', board: '#eef1ff' }
 
 export function isThemePreference(value: unknown): value is ThemePreference {
-  return value === 'system' || value === 'light' || value === 'dark'
+  return THEME_PREFERENCES.some(pref => pref === value)
 }
 
 export function readThemePreference(): ThemePreference {
@@ -43,7 +38,7 @@ export function systemPrefersLight(): boolean {
 
 export function resolveTheme(pref: ThemePreference, prefersLight: boolean = systemPrefersLight()): ResolvedTheme {
   if (pref === 'system') return prefersLight ? 'light' : 'dark'
-  return pref
+  return pref === 'board' ? 'light' : pref
 }
 
 /** Sets <html data-theme>, data-theme-pref and color-scheme, and syncs <meta name="theme-color">. */
@@ -53,7 +48,7 @@ export function applyThemePreference(pref: ThemePreference, root: HTMLElement = 
   root.setAttribute('data-theme-pref', pref)
   root.style.colorScheme = resolved
   try {
-    document.querySelectorAll('meta[name="theme-color"]').forEach(meta => meta.setAttribute('content', THEME_COLORS[resolved]))
+    document.querySelectorAll('meta[name="theme-color"]').forEach(meta => meta.setAttribute('content', THEME_COLORS[pref === 'board' ? 'board' : resolved]))
   } catch {
     // no-op outside a full document
   }
@@ -64,4 +59,17 @@ export function applyThemePreference(pref: ThemePreference, root: HTMLElement = 
  * Inline <script> body for the root layout's <head> (WS1 mounts it): applies
  * the stored preference before first paint so Light users never see a dark flash.
  */
-export const THEME_INIT_SCRIPT = `(function(){try{var p=localStorage.getItem('${THEME_STORAGE_KEY}');if(p!=='light'&&p!=='dark'&&p!=='system')p='${DEFAULT_THEME}';var r=p==='system'?(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):p;var d=document.documentElement;d.setAttribute('data-theme',r);d.setAttribute('data-theme-pref',p);d.style.colorScheme=r;var c=r==='light'?'${THEME_COLORS.light}':'${THEME_COLORS.dark}';var m=function(){document.querySelectorAll('meta[name="theme-color"]').forEach(function(e){e.setAttribute('content',c)})};m();document.addEventListener('DOMContentLoaded',m);}catch(e){}})();`
+export const THEME_INIT_SCRIPT = `(function(){try{
+  var pref=localStorage.getItem('${THEME_STORAGE_KEY}');
+  if(!${JSON.stringify(THEME_PREFERENCES)}.includes(pref))pref='${DEFAULT_THEME}';
+  var theme=pref==='system'?(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):pref;
+  var scheme=theme==='board'?'light':theme;
+  var root=document.documentElement;
+  root.setAttribute('data-theme',scheme);
+  root.setAttribute('data-theme-pref',pref);
+  root.style.colorScheme=scheme;
+  var color=${JSON.stringify(THEME_COLORS)}[theme];
+  function sync(){document.querySelectorAll('meta[name="theme-color"]').forEach(function(e){e.setAttribute('content',color)})}
+  sync();
+  document.addEventListener('DOMContentLoaded',sync);
+}catch(e){}})();`

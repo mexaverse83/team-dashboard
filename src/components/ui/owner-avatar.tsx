@@ -24,7 +24,8 @@ export interface OwnerAvatarProps extends React.HTMLAttributes<HTMLSpanElement> 
 export function OwnerAvatar({ owner, size = 20, showName = false, className, ...props }: OwnerAvatarProps) {
   const name = canonicalOwner(owner) || 'Shared'
   const slot = ownerSlot(owner)
-  const initial = slot === 'owner-shared' ? (name.toLowerCase() === 'shared' || name.toLowerCase() === 'joint' ? 'B+L' : name.charAt(0).toUpperCase()) : name.charAt(0).toUpperCase()
+  const shared = slot === 'owner-shared' && ['shared', 'joint'].includes(name.toLowerCase())
+  const initial = shared ? OWNERS.map(person => person.charAt(0).toUpperCase()).join('+') : name.charAt(0).toUpperCase()
   return (
     <span className={cn('inline-flex items-center gap-1.5', className)} data-owner-slot={slot} {...props}>
       <span
@@ -36,8 +37,8 @@ export function OwnerAvatar({ owner, size = 20, showName = false, className, ...
           height: size,
           fontSize: Math.max(9, Math.round(size * (initial.length > 1 ? 0.36 : 0.5))),
           borderColor: `hsl(var(--${slot}))`,
-          color: `hsl(var(--${slot}))`,
-          background: `hsl(var(--${slot}) / 0.12)`,
+          color: `var(--avatar-ink, hsl(var(--${slot})))`,
+          background: `hsl(var(--${slot}) / var(--avatar-alpha, 0.12))`,
         }}
       >
         {initial}

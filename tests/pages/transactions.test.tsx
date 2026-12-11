@@ -169,6 +169,23 @@ describe('Transactions page', () => {
     expect(within(section).getByRole('button', { name: /Edit Oxxo/ })).toBeInTheDocument()
   })
 
+  it('keeps the edit action and collapsible day groups in Board', async () => {
+    localStorage.setItem('mona:theme', 'board')
+    try {
+      await renderPage()
+      const row = screen.getByRole('button', { name: /^Edit Oxxo/ })
+      const day = row.closest('details')!
+      expect(day.open).toBe(true)
+      fireEvent.click(day.querySelector('summary')!)
+      expect(day.open).toBe(false)
+      fireEvent.click(day.querySelector('summary')!)
+      fireEvent.click(row)
+      expect(screen.getByText('Edit transaction')).toBeInTheDocument()
+    } finally {
+      localStorage.removeItem('mona:theme')
+    }
+  })
+
   it('makes each row an edit button with a contextual label', async () => {
     await renderPage()
     const row = screen.getByRole('button', { name: /^Edit Oxxo, \$87, Dining Out, / })

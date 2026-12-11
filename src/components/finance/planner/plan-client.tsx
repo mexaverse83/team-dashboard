@@ -16,6 +16,9 @@ import type { SummaryResponse } from '@/lib/summary/types'
 import type { Forecast } from '../command-center/types'
 import { useRefreshReport } from '../command-center/use-refresh-report'
 import { plannedPayments, plannedSeries } from '@/lib/household-plan'
+import { useThemePreference } from '@/components/ui/theme-toggle'
+import type { Payment } from '@/lib/payment-board'
+import { PaymentBoard } from './payment-board'
 import { CalendarGrid } from './calendar-grid'
 import { Accounts } from './accounts'
 import { Coverage } from './coverage'
@@ -23,13 +26,18 @@ import { Scenarios } from './scenarios'
 import { Review } from './review'
 import { readFinance, usePlan } from './use-plan'
 
-const tabs = { month: 'Month', calendar: 'Calendar', scenarios: 'Scenarios', accounts: 'Accounts', review: 'Review' }
+const standardTabs = { month: 'Month', calendar: 'Calendar', scenarios: 'Scenarios', accounts: 'Accounts', review: 'Review' }
 export function PlanClient({ view }: { view?: string }) {
-  const active = view && Object.hasOwn(tabs, view) ? view : 'month'
-  const q = useFinanceData('plan:summary', readFinance<SummaryResponse>('summary'))
-  const f = useFinanceData('plan:forecast', readFinance<Forecast>('forecast?days=30'))
+  const [theme] = useThemePreference()
+  const board = theme === 'board'
+  const tabs = board ? { payments: 'Payments', ...standardTabs } : standardTabs
+  const active = view && Object.hasOwn(tabs, view) ? view : board ? 'payments' : 'month'
+  const showPayments = active === 'payments'
+  const path = showPayments ? 'forecast?days=31&payments=1' : 'forecast?days=30'
+  const q = useFinanceData(showPayments ? null : 'plan:summary', readFinance<SummaryResponse>('summary'))
+  const f = useFinanceData('plan:' + path, readFinance<Forecast & { payments?: Payment[] }>(path))
   const plan = usePlan()
-  useRefreshReport([q, f, plan.query])
+  useRefreshReport(showPayments ? [f, plan.query] : [q, f, plan.query])
   const [filter, setFilter] = useState('all')
   const today = mexicoCityToday()
   const summary = q.data
@@ -41,6 +49,9 @@ export function PlanClient({ view }: { view?: string }) {
   const v = summary?.variable
   const mp = summary?.month_projection
   const west = summary?.west_plan
+  const loading = showPayments
+    ? f.loading || plan.query.loading
+    : active !== 'accounts' && (!summary || !forecast) && (q.loading || f.loading)
   const links = primaryFinanceSections.find((s) => s.label === 'Plan')!.items.slice(1)
   return (
     <Page>
@@ -50,7 +61,7 @@ export function PlanClient({ view }: { view?: string }) {
       />
       <nav
         aria-label="Planning views"
-        className="flex justify-between border-b border-border pb-2 sm:justify-start sm:gap-2"
+        className="plan-tabs flex justify-between border-b border-border pb-2 sm:justify-start sm:gap-2"
       >
         {Object.entries(tabs).map(([id, title]) => (
           <Link
@@ -90,8 +101,13 @@ export function PlanClient({ view }: { view?: string }) {
           }}
         />
       )}
+      {showPayments && forecast && !f.error && !plan.query.error && !loading && (
+        forecast.payments
+          ? <PaymentBoard payments={forecast.payments} today={today} entries={confirmedEntries} />
+          : <ErrorState compact title="Payments unavailable" onRetry={() => void f.refresh()} />
+      )}
       {active === 'accounts' && <Accounts plan={plan} forecast={f.error ? undefined : forecast} today={today} />}
-      {active !== 'accounts' && (!summary || !forecast) && (q.loading || f.loading) && (
+      {loading && (
         <div aria-label="Loading plan" className="h-60 animate-pulse rounded-2xl bg-surface" />
       )}
       {active === 'month' && summary && mp && (

@@ -10,9 +10,12 @@ export default function Settings() {
     <Page narrow>
       <PageHeader title="Settings" description="Appearance, devices and scheduled jobs" />
       <Card>
-        <div className="plan-row">
-          <span>Theme</span>
-          <ThemeToggle compact />
+        <div className="mb-2 flex flex-col gap-3 border-b border-border pb-4">
+          <div>
+            <h2 className="font-semibold">Theme</h2>
+            <p className="text-label text-fg-secondary">Saved on this device. Board adds color-coded payments and grouped activity.</p>
+          </div>
+          <ThemeToggle className="grid w-full grid-cols-2 sm:grid-cols-4 [&_button]:h-11" />
         </div>
         <div className="plan-row">
           <span>Scheduled jobs</span>
