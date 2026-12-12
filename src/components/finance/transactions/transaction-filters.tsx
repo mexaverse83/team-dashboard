@@ -52,7 +52,7 @@ export function TransactionFilters({ value, onChange, categories }: {
           className={cn('inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold sm:hidden',
             open || active ? 'border-primary/50 bg-primary/10 text-fg' : 'border-border bg-surface-2 text-fg-secondary')}>
           <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />Filters
-          {active > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[0.6875rem] text-[hsl(var(--btn-primary-fg))]">{active}<span className="sr-only"> active</span></span>}
+          {active > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[0.6875rem] text-primary-fg">{active}<span className="sr-only"> active</span></span>}
         </button>
       </div>
       <div id="transaction-filter-panel" className={cn('flex-col gap-2 sm:flex sm:flex-row sm:flex-wrap sm:items-center', open ? 'flex' : 'hidden')}>

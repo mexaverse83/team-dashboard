@@ -16,7 +16,6 @@ import type { SummaryResponse } from '@/lib/summary/types'
 import type { Forecast } from '../command-center/types'
 import { useRefreshReport } from '../command-center/use-refresh-report'
 import { plannedPayments, plannedSeries } from '@/lib/household-plan'
-import { useThemePreference } from '@/components/ui/theme-toggle'
 import type { Payment } from '@/lib/payment-board'
 import { PaymentBoard } from './payment-board'
 import { CalendarGrid } from './calendar-grid'
@@ -26,12 +25,9 @@ import { Scenarios } from './scenarios'
 import { Review } from './review'
 import { readFinance, usePlan } from './use-plan'
 
-const standardTabs = { month: 'Month', calendar: 'Calendar', scenarios: 'Scenarios', accounts: 'Accounts', review: 'Review' }
+const tabs = { payments: 'Payments', month: 'Month', calendar: 'Calendar', scenarios: 'Scenarios', accounts: 'Accounts', review: 'Review' }
 export function PlanClient({ view }: { view?: string }) {
-  const [theme] = useThemePreference()
-  const board = theme === 'board'
-  const tabs = board ? { payments: 'Payments', ...standardTabs } : standardTabs
-  const active = view && Object.hasOwn(tabs, view) ? view : board ? 'payments' : 'month'
+  const active = view && Object.hasOwn(tabs, view) ? view : 'payments'
   const showPayments = active === 'payments'
   const path = showPayments ? 'forecast?days=31&payments=1' : 'forecast?days=30'
   const q = useFinanceData(showPayments ? null : 'plan:summary', readFinance<SummaryResponse>('summary'))

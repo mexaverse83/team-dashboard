@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
-import { PanelsTopLeft, Monitor, Moon, Sun } from 'lucide-react'
+import { Monitor, Moon, Sun } from 'lucide-react'
 import { Segmented } from '@/components/ui/segmented'
 import {
   applyThemePreference,
@@ -51,7 +51,7 @@ export function useThemePreference(): [ThemePreference, (pref: ThemePreference) 
 export function ThemeSync() {
   const [pref] = useThemePreference()
   useEffect(() => {
-    // During hydration the server snapshot can still be Dark for one render.
+    // During hydration the server snapshot can still be System for one render.
     if (pref !== snapshot()) return
     applyThemePreference(pref)
     if (pref !== 'system') return
@@ -66,9 +66,8 @@ export function ThemeSync() {
 
 const OPTIONS = [
   { value: 'system' as const, label: 'System', icon: <Monitor aria-hidden="true" className="h-4 w-4" /> },
-  { value: 'light' as const, label: 'Light', icon: <Sun aria-hidden="true" className="h-4 w-4" /> },
-  { value: 'dark' as const, label: 'Dark', icon: <Moon aria-hidden="true" className="h-4 w-4" /> },
-  { value: 'board' as const, label: 'Board', icon: <PanelsTopLeft aria-hidden="true" className="h-4 w-4" /> },
+  { value: 'light' as const, label: 'Monday Light', icon: <Sun aria-hidden="true" className="h-4 w-4" /> },
+  { value: 'dark' as const, label: 'Monday Dark', icon: <Moon aria-hidden="true" className="h-4 w-4" /> },
 ]
 
 export interface ThemeToggleProps {
@@ -77,7 +76,6 @@ export interface ThemeToggleProps {
   className?: string
 }
 
-/** System / Light / Dark / Board (NU-1: Dark is the default). */
 export function ThemeToggle({ compact = false, className }: ThemeToggleProps) {
   const [pref, setPref] = useThemePreference()
 

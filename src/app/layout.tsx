@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { Inter, Space_Grotesk } from "next/font/google"
+import { Inter } from "next/font/google"
 import "./globals.css"
 import "./board.css"
 import { Sidebar } from "@/components/Sidebar"
@@ -13,14 +13,6 @@ const inter = Inter({
   subsets: ["latin"],
   display: "swap",
   variable: "--font-inter",
-})
-
-// Display face for headings and hero numerals (VIS-19: kept until the couple
-// decides; numerals in tables use Inter tabular figures via .num).
-const spaceGrotesk = Space_Grotesk({
-  subsets: ["latin"],
-  display: "swap",
-  variable: "--font-display",
 })
 
 export const metadata: Metadata = {
@@ -43,7 +35,7 @@ export const metadata: Metadata = {
 }
 
 export const viewport = {
-  // Default (dark) chrome; the init script swaps it for the saved theme.
+  // Fallback before the init script resolves the saved choice or OS appearance.
   themeColor: THEME_COLORS.dark,
   width: 'device-width',
   initialScale: 1,
@@ -54,7 +46,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     // data-theme / color-scheme are set by the init script before paint, so the
     // server markup intentionally differs from the hydrated <html> attributes.
-    <html lang="en" data-theme="dark" className={`${inter.variable} ${spaceGrotesk.variable}`} suppressHydrationWarning>
+    <html lang="en" data-theme="dark" className={inter.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>

@@ -1,4 +1,5 @@
 import type { MetadataRoute } from 'next'
+import { THEME_COLORS } from '@/lib/theme'
 
 // Served at /manifest.webmanifest; Next links it automatically. Makes the
 // dashboard installable as a PWA on iOS ("Add to Home Screen") and Android.
@@ -17,8 +18,8 @@ export default function manifest(): MetadataRoute.Manifest {
     orientation: 'portrait',
     lang: 'en',
     categories: ['finance', 'productivity'],
-    background_color: '#0d1110',
-    theme_color: '#0d1110',
+    background_color: THEME_COLORS.dark,
+    theme_color: THEME_COLORS.dark,
     icons: [
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
       { src: '/icons/icon-512.webp', sizes: '512x512', type: 'image/webp' },

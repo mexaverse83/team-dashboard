@@ -1,12 +1,11 @@
 'use client'
 
-// Day-grouped transaction feed (MOB-14, VIS-15, MOB-12): sticky day headers
+// Day-grouped transaction feed (MOB-14, VIS-15, MOB-12): collapsible day headers
 // with totals, the whole row is the edit button, delete is a swipe (touch)
 // or a hover/focus action (desktop), and rows stream in 50 at a time.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, RefreshCw, Trash2 } from 'lucide-react'
 import type { FinanceTransaction } from '@/lib/finance-types'
-import { useThemePreference } from '@/components/ui/theme-toggle'
 import { CategoryIcon } from '@/components/ui/category-icon'
 import { OwnerAvatar } from '@/components/ui/owner-avatar'
 import { MoneyText } from '@/components/ui/money-text'
@@ -29,7 +28,6 @@ export function rowAriaLabel(tx: FinanceTransaction): string {
 }
 
 interface RowProps {
-  board: boolean
   tx: FinanceTransaction
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -37,7 +35,7 @@ interface RowProps {
   onDelete: (tx: FinanceTransaction) => void
 }
 
-function TransactionRow({ board, tx, open, onOpenChange, onEdit, onDelete }: RowProps) {
+function TransactionRow({ tx, open, onOpenChange, onEdit, onDelete }: RowProps) {
   const [drag, setDrag] = useState<number | null>(null)
   const start = useRef<{ x: number; y: number; horizontal: boolean | null } | null>(null)
   const swiped = useRef(false)
@@ -97,11 +95,9 @@ function TransactionRow({ board, tx, open, onOpenChange, onEdit, onDelete }: Row
               {tx.description && <span className="hidden min-w-0 truncate lg:inline"><span aria-hidden="true">· </span>{tx.description}</span>}
             </span>
           </span>
-          {board && <>
-            <span className="transaction-cell"><OwnerAvatar owner={tx.owner} size={25} /></span>
-            <span className="transaction-cell board-status" data-status={tx.type}>{tx.type === 'expense' ? 'Expense' : 'Income'}</span>
-            <span className="transaction-cell">{method?.short || '—'}</span>
-          </>}
+          <span className="transaction-cell"><OwnerAvatar owner={tx.owner} size={25} /></span>
+          <span className="transaction-cell board-status" data-status={tx.type}>{tx.type === 'expense' ? 'Expense' : 'Income'}</span>
+          <span className="transaction-cell">{method?.short || '—'}</span>
           <span className="transaction-amount flex shrink-0 flex-col items-end gap-1">
             <MoneyText value={tx.amount_mxn} sign={tx.type === 'income' ? 'always' : 'never'}
               className={cn('num-metric text-[0.9375rem] font-semibold', tx.type === 'income' ? 'text-positive' : 'text-fg')} />
@@ -126,8 +122,6 @@ export interface TransactionListProps {
 }
 
 export function TransactionList({ transactions, resetKey, onEdit, onDelete }: TransactionListProps) {
-  const [theme] = useThemePreference()
-  const board = theme === 'board'
   const [visible, setVisible] = useState(PAGE_CHUNK)
   const [openRow, setOpenRow] = useState<string | null>(null)
   const [lastReset, setLastReset] = useState(resetKey)
@@ -154,7 +148,7 @@ export function TransactionList({ transactions, resetKey, onEdit, onDelete }: Tr
   }, [hasMore, visible])
 
   return (
-    <div className={board ? 'board-groups transaction-groups' : undefined}>
+    <div className="board-groups transaction-groups">
       {groups.map(group => {
         const { spent, received } = totals.get(group.date) ?? group
         const heading = (
@@ -172,13 +166,13 @@ export function TransactionList({ transactions, resetKey, onEdit, onDelete }: Tr
         const rows = (
           <ul className="divide-y divide-border">
             {group.items.map(tx => (
-              <TransactionRow board={board} key={tx.id} tx={tx} open={openRow === tx.id}
+              <TransactionRow key={tx.id} tx={tx} open={openRow === tx.id}
                 onOpenChange={o => setOpenRow(o ? tx.id : null)} onEdit={onEdit}
                 onDelete={t => { setOpenRow(null); onDelete(t) }} />
             ))}
           </ul>
         )
-        return board ? (
+        return (
           <details key={group.date} open>
             <summary><ChevronDown aria-hidden="true" />{heading}</summary>
             <div className="board-table">
@@ -188,13 +182,6 @@ export function TransactionList({ transactions, resetKey, onEdit, onDelete }: Tr
               {rows}
             </div>
           </details>
-        ) : (
-          <section key={group.date} aria-labelledby={`day-${group.date}`}>
-            <header className="sticky top-[calc(4rem+env(safe-area-inset-top))] z-[5] flex items-baseline justify-between gap-3 border-b border-border bg-surface/95 px-3 py-2 backdrop-blur sm:pl-4 sm:pr-16 md:top-0">
-              {heading}
-            </header>
-            {rows}
-          </section>
         )
       })}
       <div ref={sentinel} className="flex items-center justify-between gap-3 border-t border-border px-3 py-3 text-xs text-fg-tertiary sm:px-4">

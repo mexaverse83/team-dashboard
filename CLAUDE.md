@@ -52,7 +52,7 @@ Finance types live in `src/lib/finance-types.ts`; calculation utilities in `src/
 
 ### UI, theme and charts
 
-- The default theme is **dark** ("Wolff Midnight"); a Light theme and a System option exist via `ThemeToggle` (`src/lib/theme.ts`, stored under `mona:theme`). Style with the semantic tokens in `globals.css` (`bg-surface`, `text-fg-secondary`, `text-positive`, `*-owner-a`, `--cat-1..8`, …) so both themes work; no new raw hex/hsl literals in components and no `text-*-300/400` on light surfaces.
+- The default appearance is **System**. Monday Light and Monday Dark share the same board layouts. Choose a mode via `ThemeToggle` (`src/lib/theme.ts`, stored under `mona:theme`). Style with the semantic tokens in `globals.css` (`bg-surface`, `text-fg-secondary`, `text-positive`, `*-owner-a`, `--cat-1..8`, …) so both themes work; no new raw hex/hsl literals in components and no `text-*-300/400` on light surfaces.
 - The legacy `.glass` styles, `body::before` washes and descendant colour remaps were removed in the v2 integration; `GlassCard` is a deprecated alias of the `Card` look. Use `Card` for new work.
 - Quick add is one global sheet: `<QuickAddHost/>` is mounted in `src/app/finance/layout.tsx` (not on login). Open it with `openQuickAdd(prefill)` / `requestQuickAdd()` or a `finance:quick-add` event, or link to any finance route with `?add=1&m=…&a=…&category=…`. `/finance/ask?prompt=…` pre-fills Mona.
 - Build pages from the primitives in `src/components/ui/` (`Page`/`PageHeader`, `Card`, `Stat`, `MoneyText`, `ProgressBar`, `StatusPill`, `OwnerAvatar`, `ErrorState`, `Button`, `Segmented`, `Tabs`, `Modal`). Money values carry `data-money` so the privacy toggle can blur them.

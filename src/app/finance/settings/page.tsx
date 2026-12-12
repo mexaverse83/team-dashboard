@@ -13,9 +13,9 @@ export default function Settings() {
         <div className="mb-2 flex flex-col gap-3 border-b border-border pb-4">
           <div>
             <h2 className="font-semibold">Theme</h2>
-            <p className="text-label text-fg-secondary">Saved on this device. Board adds color-coded payments and grouped activity.</p>
+            <p className="text-label text-fg-secondary">System follows this device’s appearance. Your choice is saved here.</p>
           </div>
-          <ThemeToggle className="grid w-full grid-cols-2 sm:grid-cols-4 [&_button]:h-11" />
+          <ThemeToggle className="grid w-full grid-cols-1 sm:grid-cols-3 [&_button]:h-11" />
         </div>
         <div className="plan-row">
           <span>Scheduled jobs</span>

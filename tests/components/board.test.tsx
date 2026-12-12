@@ -3,7 +3,6 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { DashboardWidgets } from '@/components/finance/command-center/board-widgets'
 import { PaymentBoard } from '@/components/finance/planner/payment-board'
 import { monthPayments } from '@/lib/payment-board'
-import { THEME_STORAGE_KEY } from '@/lib/theme'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
 
 afterEach(() => {
@@ -51,12 +50,9 @@ describe('Board theme', () => {
     expect(screen.getByText(/No payments match/)).toBeInTheDocument()
   })
 
-  it('saves widget visibility and order locally and restores the original layout outside Board', () => {
+  it('preserves widget visibility and order on reload and across all appearances', () => {
     const app = <><ThemeToggle /><DashboardWidgets mona="A" plans="B" budgets="C" activity="D" schedule="E" /></>
     const view = render(app)
-    fireEvent.click(screen.getByRole('radio', { name: 'Board' }))
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('board')
-    expect(document.documentElement.dataset.themePref).toBe('board')
     const group = screen.getByRole('region', { name: 'Dashboard widgets' })
     fireEvent.click(within(group).getByText('Customize'))
     fireEvent.click(screen.getByRole('button', { name: 'Move Mona’s take down' }))
@@ -65,8 +61,11 @@ describe('Board theme', () => {
     render(app)
     expect(screen.queryByText('D')).toBeNull()
     expect(screen.getByText('B').nextElementSibling).toHaveTextContent('A')
-    fireEvent.click(screen.getByRole('radio', { name: 'Light' }))
-    expect(screen.getByText('D')).toBeInTheDocument()
-    expect(screen.queryByText('Customize')).toBeNull()
+    for (const name of ['Monday Light', 'Monday Dark', 'System']) {
+      fireEvent.click(screen.getByRole('radio', { name }))
+      expect(screen.queryByText('D')).toBeNull()
+      expect(screen.getByText('B').nextElementSibling).toHaveTextContent('A')
+      expect(screen.getByText('Customize')).toBeInTheDocument()
+    }
   })
 })

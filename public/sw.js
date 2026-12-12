@@ -8,7 +8,7 @@
 // A new version waits until the page asks it to take over (SKIP_WAITING from
 // the "Update ready" toast), so a long-lived standalone session never mixes
 // old HTML with new chunks.
-const CACHE = 'finance-pwa-v6'
+const CACHE = 'finance-pwa-v7'
 const MAX_STATIC_ENTRIES = 160
 
 self.addEventListener('install', (event) => {

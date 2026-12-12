@@ -2,7 +2,7 @@
  * Render tests for the Mona v2 W0 UI primitives (src/components/ui).
  */
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { Page, PageHeader } from '@/components/ui/page'
 import { Card, CardHeader } from '@/components/ui/card'
 import { Stat } from '@/components/ui/stat'
@@ -16,7 +16,7 @@ import { ErrorState } from '@/components/ui/error-state'
 import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/segmented'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { ThemeToggle } from '@/components/ui/theme-toggle'
+import { ThemeSync, ThemeToggle } from '@/components/ui/theme-toggle'
 import { MINUS } from '@/lib/format'
 
 describe('Page / PageHeader', () => {
@@ -208,16 +208,40 @@ describe('Tabs', () => {
 })
 
 describe('ThemeToggle', () => {
-  it('defaults to Dark and applies a new choice to <html>', () => {
+  it('defaults to System and applies a new choice to <html>', () => {
     localStorage.clear()
     render(<ThemeToggle />)
-    expect(screen.getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true')
-    fireEvent.click(screen.getByRole('radio', { name: 'Light' }))
+    expect(screen.getAllByRole('radio')).toHaveLength(3)
+    expect(screen.getByRole('radio', { name: 'System' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(screen.getByRole('radio', { name: 'Monday Light' }))
     expect(document.documentElement.getAttribute('data-theme')).toBe('light')
     expect(localStorage.getItem('mona:theme')).toBe('light')
-    expect(screen.getByRole('radio', { name: 'Light' })).toHaveAttribute('aria-checked', 'true')
-    fireEvent.click(screen.getByRole('radio', { name: 'Dark' }))
+    expect(screen.getByRole('radio', { name: 'Monday Light' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(screen.getByRole('radio', { name: 'Monday Dark' }))
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
     localStorage.clear()
+  })
+
+  it('follows device changes live only while System is selected', () => {
+    localStorage.clear()
+    const media = Object.assign(new EventTarget(), { matches: true })
+    vi.stubGlobal('matchMedia', () => media)
+    const view = render(<><ThemeSync /><ThemeToggle compact /></>)
+    try {
+      expect(document.documentElement.dataset.theme).toBe('light')
+      media.matches = false
+      act(() => { media.dispatchEvent(new Event('change')) })
+      expect(document.documentElement.dataset.theme).toBe('dark')
+      fireEvent.click(screen.getByRole('radio', { name: 'Monday Dark' }))
+      media.matches = true
+      act(() => { media.dispatchEvent(new Event('change')) })
+      expect(document.documentElement.dataset.theme).toBe('dark')
+      fireEvent.click(screen.getByRole('radio', { name: 'System' }))
+      expect(document.documentElement.dataset.theme).toBe('light')
+    } finally {
+      view.unmount()
+      vi.unstubAllGlobals()
+      localStorage.clear()
+    }
   })
 })

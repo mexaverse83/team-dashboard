@@ -1,11 +1,10 @@
-// Board uses light native controls and the shared light base. The preference
-// selects its own palette, chrome color and layouts without changing System.
-export const THEME_PREFERENCES = ['system', 'light', 'dark', 'board'] as const
+// Monday Light and Monday Dark share one layout. System follows this device.
+export const THEME_PREFERENCES = ['system', 'light', 'dark'] as const
 export type ThemePreference = typeof THEME_PREFERENCES[number]
-export type ResolvedTheme = 'light' | 'dark'
+export type ResolvedTheme = Exclude<ThemePreference, 'system'>
 export const THEME_STORAGE_KEY = 'mona:theme'
-export const DEFAULT_THEME: ThemePreference = 'dark'
-export const THEME_COLORS = { dark: '#0d1110', light: '#f7f6f3', board: '#eef1ff' }
+export const DEFAULT_THEME: ThemePreference = 'system'
+export const THEME_COLORS = { dark: '#181b34', light: '#eef1ff' }
 
 export function isThemePreference(value: unknown): value is ThemePreference {
   return THEME_PREFERENCES.some(pref => pref === value)
@@ -14,6 +13,8 @@ export function isThemePreference(value: unknown): value is ThemePreference {
 export function readThemePreference(): ThemePreference {
   try {
     const stored = window.localStorage.getItem(THEME_STORAGE_KEY)
+    // The original Board option was always light. Accept it on older devices.
+    if (stored === 'board') return 'light'
     return isThemePreference(stored) ? stored : DEFAULT_THEME
   } catch {
     return DEFAULT_THEME
@@ -37,39 +38,31 @@ export function systemPrefersLight(): boolean {
 }
 
 export function resolveTheme(pref: ThemePreference, prefersLight: boolean = systemPrefersLight()): ResolvedTheme {
-  if (pref === 'system') return prefersLight ? 'light' : 'dark'
-  return pref === 'board' ? 'light' : pref
+  return pref === 'system' ? (prefersLight ? 'light' : 'dark') : pref
 }
 
-/** Sets <html data-theme>, data-theme-pref and color-scheme, and syncs <meta name="theme-color">. */
 export function applyThemePreference(pref: ThemePreference, root: HTMLElement = document.documentElement): ResolvedTheme {
   const resolved = resolveTheme(pref)
   root.setAttribute('data-theme', resolved)
   root.setAttribute('data-theme-pref', pref)
   root.style.colorScheme = resolved
-  try {
-    document.querySelectorAll('meta[name="theme-color"]').forEach(meta => meta.setAttribute('content', THEME_COLORS[pref === 'board' ? 'board' : resolved]))
-  } catch {
-    // no-op outside a full document
-  }
+  document.querySelectorAll('meta[name="theme-color"]').forEach(meta => meta.setAttribute('content', THEME_COLORS[resolved]))
   return resolved
 }
 
-/**
- * Inline <script> body for the root layout's <head> (WS1 mounts it): applies
- * the stored preference before first paint so Light users never see a dark flash.
- */
-export const THEME_INIT_SCRIPT = `(function(){try{
-  var pref=localStorage.getItem('${THEME_STORAGE_KEY}');
+/** Set the palette before first paint, even if browser storage is blocked. */
+export const THEME_INIT_SCRIPT = `(function(){
+  var pref;
+  try{pref=localStorage.getItem('${THEME_STORAGE_KEY}')}catch(e){}
+  if(pref==='board')pref='light';
   if(!${JSON.stringify(THEME_PREFERENCES)}.includes(pref))pref='${DEFAULT_THEME}';
   var theme=pref==='system'?(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):pref;
-  var scheme=theme==='board'?'light':theme;
   var root=document.documentElement;
-  root.setAttribute('data-theme',scheme);
+  root.setAttribute('data-theme',theme);
   root.setAttribute('data-theme-pref',pref);
-  root.style.colorScheme=scheme;
-  var color=${JSON.stringify(THEME_COLORS)}[theme];
-  function sync(){document.querySelectorAll('meta[name="theme-color"]').forEach(function(e){e.setAttribute('content',color)})}
+  root.style.colorScheme=theme;
+  var colors=${JSON.stringify(THEME_COLORS)};
+  function sync(){document.querySelectorAll('meta[name="theme-color"]').forEach(function(e){e.setAttribute('content',colors[root.getAttribute('data-theme')])})}
   sync();
-  document.addEventListener('DOMContentLoaded',sync);
-}catch(e){}})();`
+  document.addEventListener('DOMContentLoaded',sync,{once:true});
+})();`

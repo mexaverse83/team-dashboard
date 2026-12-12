@@ -2,7 +2,6 @@
 
 import { useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, SlidersHorizontal } from 'lucide-react'
-import { useThemePreference } from '@/components/ui/theme-toggle'
 
 const names = {
   mona: 'Mona’s take',
@@ -27,7 +26,8 @@ function readLayout() {
   return { order: defaults, hidden: [] as Widget[] }
 }
 
-function CustomWidgets({ widgets }: { widgets: Widgets }) {
+/** Spending, cash coverage and alerts always stay above the optional widgets. */
+export function DashboardWidgets(widgets: Widgets) {
   const [layout, setLayout] = useState(readLayout)
   const { order, hidden } = layout
   function save(next: typeof layout) {
@@ -75,24 +75,5 @@ function CustomWidgets({ widgets }: { widgets: Widgets }) {
         ))}
       </div>
     </section>
-  )
-}
-
-/** Spending, cash coverage and alerts always stay above the optional widgets. */
-export function DashboardWidgets(widgets: Widgets) {
-  const [theme] = useThemePreference()
-  if (theme === 'board') return <CustomWidgets widgets={widgets} />
-  return (
-    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-start lg:gap-5">
-      <div className="contents lg:flex lg:flex-col lg:gap-5">
-        <div className="order-3">{widgets.mona}</div>
-        <div className="order-7">{widgets.activity}</div>
-      </div>
-      <div className="contents lg:flex lg:flex-col lg:gap-5">
-        <div className="order-4">{widgets.plans}</div>
-        <div className="order-5">{widgets.budgets}</div>
-        <div className="order-6">{widgets.schedule}</div>
-      </div>
-    </div>
   )
 }
