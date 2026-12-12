@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
-import { MonthProjectionCard } from '@/components/finance/month-projection-card'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { HouseholdSpendingCard, MonthProjectionCard } from '@/components/finance/month-projection-card'
 import { resolveWestPlan, type HomeWestPlan } from '@/components/finance/command-center/west-plan'
 
 const projection = {
@@ -24,75 +24,76 @@ const plan: HomeWestPlan = {
   source: 'projection',
 }
 
-describe('MonthProjectionCard (This month hero)', () => {
-  it('leads with a verdict and the projected savings figure', () => {
-    render(<MonthProjectionCard projection={projection} westPlan={plan} monthLabel="October" monthEndLabel="Oct 31" dayOfMonth={28} daysInMonth={31} />)
-    // Below capacity the headline names the shortfall, never "on track" beside "Below plan".
-    expect(screen.getByText('Saving 40% of income — $34.6k short of the WEST plan')).toBeInTheDocument()
-    expect(screen.queryByText(/On track/)).not.toBeInTheDocument()
-    expect(screen.getByText('$83,536')).toBeInTheDocument()
-    expect(screen.getByText(/projected savings by Oct 31 · 4 days left/)).toBeInTheDocument()
-  })
+const props = {
+  projection,
+  westPlan: plan,
+  monthLabel: 'October',
+  spent: projection.spent_so_far,
+  variable: { budget: 8000, spent: 7000, left: 1000, days_left: 4, through_label: 'Sat Oct 31', status: 'tight' as const },
+}
 
-  it('measures one bar against the WEST capacity, amber below it, with the stretch as a marker', () => {
-    render(<MonthProjectionCard projection={projection} westPlan={plan} />)
+describe('MonthProjectionCard', () => {
+  it('compares expected savings with this month’s capacity, keeping full funding in the explanation', () => {
+    render(<MonthProjectionCard {...props} />)
+    expect(screen.getByRole('heading', { name: 'WEST apartment · October' })).toBeVisible()
+    expect(screen.getByText('Expected household savings')).toBeVisible()
+    expect(screen.getByText('$83,536')).toHaveAttribute('data-money')
+    expect(screen.getByText('$34,593').closest('p')).toHaveTextContent('$34,593 below the $118,129 monthly plan.')
     const bar = screen.getByRole('progressbar', { name: 'Projected savings vs the WEST plan' })
     expect(bar).toHaveAttribute('aria-valuemax', '118129')
     expect(bar.firstElementChild).toHaveClass('bg-warning')
-    expect(within(bar).getByTestId('plan-marker')).toBeInTheDocument()
-    expect(screen.getByText('71% of the plan so far')).toBeInTheDocument()
-    expect(screen.getByText('Below plan')).toBeInTheDocument()
-    // The stretch is broken into its two gaps, never a second target to add.
-    expect(screen.getByTestId('stretch-caption')).toHaveTextContent('Stretch $152.6k/mo funds WEST fully · $69k short of it this month · purchase gap $1.4M · furnishing $1M')
-    // The empty part of the track is labelled as the stretch, on phones too.
-    expect(screen.getByTestId('stretch-end')).toHaveTextContent('Stretch $152.6k')
-    expect(screen.queryByText(/2026 goals/)).not.toBeInTheDocument()
+    expect(screen.getByText('$152,583')).not.toBeVisible()
+    fireEvent.click(screen.getByText('How the forecast works'))
+    expect(screen.getByText('$152,583')).toBeVisible()
+    expect(screen.getByText('$208,800').closest('p')).toHaveTextContent('minus estimated expenses of $125,264')
+    expect(screen.getByText('$152,583')).toHaveAttribute('data-money')
   })
 
-  it('turns green once the projection reaches capacity', () => {
-    render(<MonthProjectionCard projection={{ ...projection, projected_savings: 120000 }} westPlan={plan} />)
+  it('distinguishes a monthly surplus from full funding and handles the exact target', () => {
+    const view = render(<MonthProjectionCard {...props} projection={{ ...projection, projected_savings: 120000 }} />)
     expect(screen.getByRole('progressbar').firstElementChild).toHaveClass('bg-positive')
-    expect(screen.getByText('$1.9k ahead of the plan')).toBeInTheDocument()
-    expect(screen.getByText('On plan')).toBeInTheDocument()
-    expect(screen.getByText('On plan: saving 57% of income')).toBeInTheDocument()
+    expect(screen.getByText('$1,871').closest('p')).toHaveTextContent('above the $118,129 monthly plan. The full purchase and furnishing goal is higher.')
+    view.rerender(<MonthProjectionCard {...props} projection={{ ...projection, projected_savings: plan.capacity_target }} />)
+    expect(screen.getByText(/Right on/)).toHaveTextContent('Right on the $118,129 monthly plan')
+    expect(screen.queryByText('$0')).toBeNull()
   })
 
-  it('shows a skeleton while WEST loads and a note when it is unavailable', () => {
-    const { rerender } = render(<MonthProjectionCard projection={projection} westPlan={undefined} />)
+  it('shows a deficit and the full gap, never a negative amount left to spend', () => {
+    render(<>
+      <MonthProjectionCard {...props} projection={{ ...projection, projected_savings: -3000 }} />
+      <HouseholdSpendingCard {...props} variable={{ ...props.variable, spent: 8200, left: -200, status: 'over' }} />
+    </>)
+    expect(screen.getByText('Expected shortfall after expenses')).toBeVisible()
+    expect(screen.getByText('$121,129').closest('p')).toHaveTextContent('below the $118,129 monthly plan')
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0')
+    expect(screen.getByRole('link', { name: /Over everyday budget/ })).toHaveTextContent('$200')
+  })
+
+  it('never invents a target or savings figure when data is missing', () => {
+    const view = render(<MonthProjectionCard {...props} westPlan={undefined} />)
     expect(screen.getByLabelText('Loading WEST plan')).toBeInTheDocument()
-    rerender(<MonthProjectionCard projection={projection} westPlan={null} />)
-    expect(screen.getByText(/WEST plan unavailable/)).toBeInTheDocument()
+    view.rerender(<MonthProjectionCard {...props} westPlan={null} />)
+    expect(screen.getByText(/Apartment target unavailable/)).toBeVisible()
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    view.rerender(<><MonthProjectionCard {...props} projection={null} /><HouseholdSpendingCard {...props} variable={undefined} /></>)
+    expect(screen.getByText(/savings forecast is unavailable/)).toBeVisible()
+    expect(screen.getByText('$116,466')).toBeVisible()
+    expect(screen.queryByText('$0')).toBeNull()
   })
 
-  it('splits spend by owner in any casing', () => {
-    render(<MonthProjectionCard projection={projection} westPlan={plan} ownerSpend={{ bernardo: 73500, Laura: 43000 }} />)
-    expect(screen.getByLabelText('Spent this month by owner')).toHaveTextContent('B$73.5kL$43k')
-    expect(screen.getByText('Still expected').nextElementSibling).toHaveTextContent('$8.8k')
-    // Values sit under their labels, not right-aligned by .num.
-    expect(screen.getByText('Still expected').nextElementSibling).toHaveClass('text-left')
-  })
-
-  it("shows the month's spend as its own labelled figure, exact, with the pace", () => {
-    render(<MonthProjectionCard projection={projection} westPlan={plan} monthLabel="October" monthEndLabel="Oct 31" ownerSpend={{ Bernardo: 73500, laura: 43000 }} />)
-    const block = screen.getByTestId('month-spent')
-    expect(within(block).getByRole('link', { name: 'Spent in October' })).toHaveAttribute('href', '/finance/transactions')
-    expect(within(block).getByText('$116,466')).toHaveAttribute('data-money')
-    expect(block).toHaveTextContent('on pace for $125.3k by Oct 31')
-    // The owner split sits with the spend it splits; the footer no longer repeats "Spent".
-    expect(within(block).getByLabelText('Spent this month by owner')).toBeInTheDocument()
-    expect(screen.queryByText('Spent', { exact: true })).not.toBeInTheDocument()
-  })
-
-  it('drops the pace once the forecast is not ahead of the spend', () => {
-    render(<MonthProjectionCard projection={{ ...projection, projected_spend: 116466 }} westPlan={plan} />)
-    const block = screen.getByTestId('month-spent')
-    expect(within(block).getByRole('link', { name: 'Spent this month' })).toBeInTheDocument()
-    expect(block).not.toHaveTextContent('on pace')
-  })
-
-  it('renders nothing without a projection', () => {
-    const { container } = render(<MonthProjectionCard projection={null} westPlan={plan} />)
-    expect(container).toBeEmptyDOMElement()
+  it('shows household spending by owner and monthly budget separately, with a draft for Mona', () => {
+    render(<><MonthProjectionCard {...props} /><HouseholdSpendingCard {...props} ownerSpend={{ bernardo: 73500, Laura: 43000 }} /></>)
+    const owners = screen.getByLabelText('Spent this month by owner')
+    expect(within(owners).getByText(/Bernardo/)).toHaveTextContent('Bernardo $73,500')
+    expect(within(owners).getByText(/Laura/)).toHaveTextContent('Laura $43,000')
+    expect(screen.getByRole('link', { name: /Spent so far/ })).toHaveAttribute('href', '/finance/transactions')
+    expect(screen.getByText('$116,466')).toHaveAttribute('data-money')
+    expect(screen.getByRole('link', { name: /Everyday budget left/ })).toHaveTextContent('$1,000')
+    const link = screen.getByRole('link', { name: /Ask Mona what to change/ })
+    const url = new URL(link.getAttribute('href')!, 'http://localhost')
+    expect(url.pathname).toBe('/finance/ask')
+    expect(url.searchParams.get('prompt')).toContain('WEST apartment')
+    expect(url.searchParams.get('prompt')).not.toContain('$')
   })
 })
 

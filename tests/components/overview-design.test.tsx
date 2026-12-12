@@ -93,15 +93,29 @@ describe("Mona's take", () => {
     render(<WolffWidget now={now} summary={liveSummary} insights={{ ...fixture.insights, generated_at: '2026-10-28T13:30:00Z' }} proactive={null} />)
     expect(screen.getByText('Keep groceries inside the monthly plan')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Under 24h old' })).toBeInTheDocument()
-    expect(screen.queryByText('Live plan')).not.toBeInTheDocument()
+    expect(screen.queryByText('Built from today’s numbers')).not.toBeInTheDocument()
   })
 
   it('replaces an old brief with the live plan and keeps it behind a toggle', () => {
     render(<WolffWidget now={now} summary={liveSummary} insights={fixture.insights} proactive={null} />)
-    expect(screen.getByText('Live plan')).toBeInTheDocument()
+    expect(screen.getByText('Built from today’s numbers')).toBeInTheDocument()
     expect(screen.queryByText('Keep groceries inside the monthly plan')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Show last brief (Sep 8)' }))
     expect(screen.getByText('Keep groceries inside the monthly plan')).toBeInTheDocument()
+  })
+
+  it('warns about the largest avoidable overrun and keeps weekly allowances out of the fallback', () => {
+    const row = { category: 'Dining Out', spent: 4000, budget: 5000, projected_month_total: 7000 }
+    const current_month = { ...liveSummary.current_month, budget_vs_actual: [
+      row, { ...row, category: 'Transport', projected_month_total: 5100 },
+      { ...row, category: 'Shopping', projected_month_total: 11000, is_non_monthly: true },
+      { ...row, category: 'Travel', projected_month_total: 14000, is_fixed: true },
+    ] }
+    render(<WolffWidget now={now} summary={{ ...liveSummary, current_month }} insights={null} />)
+    expect(screen.getByRole('heading', { name: /Dining Out could go.*over budget/ })).toHaveTextContent('$2,000')
+    expect(screen.getByText('$1,000')).toHaveAttribute('data-money')
+    expect(screen.queryByText(/left this week/)).toBeNull()
+    expect(screen.getByRole('link', { name: /Ask Mona how/ })).toHaveAttribute('href', expect.stringContaining('Dining%20Out'))
   })
 
   it('dates the archived brief by llm_generated_at, not the live rebuild time', () => {
@@ -118,8 +132,8 @@ describe("Mona's take", () => {
 
   it('carries suggested questions into chat and labels the proactive review', () => {
     render(<WolffWidget now={now} summary={liveSummary} insights={fixture.insights} proactive={{ content: 'Saw **$1,840** at Monita.', created_at: '2026-10-27T15:00:00Z' }} />)
-    const link = screen.getByRole('link', { name: /Plan a date night/ })
-    expect(new URL(link.getAttribute('href')!, 'http://localhost').searchParams.get('prompt')).toContain('date night')
+    const link = screen.getByRole('link', { name: /Check a purchase/ })
+    expect(new URL(link.getAttribute('href')!, 'http://localhost').searchParams.get('prompt')).toContain('WEST apartment')
     // Written two days ago: it sits behind a dated "earlier note", not as today's take.
     expect(screen.queryByText(/Mona noticed/)).toBeNull()
     expect(screen.getByText('$1,840').closest('[data-proactive="earlier"]')).not.toBeNull()

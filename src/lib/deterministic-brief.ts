@@ -34,7 +34,7 @@ export interface BriefSummary {
     day_of_month?: number
     days_in_month?: number
     total_spent?: number
-    budget_vs_actual?: Array<{ category: string; spent: number; budget: number; is_fixed?: boolean; is_non_monthly?: boolean }>
+    budget_vs_actual?: Array<{ category: string; spent: number; budget: number; projected_month_total?: number; is_fixed?: boolean; is_non_monthly?: boolean }>
   } | null
   month_projection?: { projected_savings?: number } | null
   subscriptions?: { active?: Array<{ name: string; amount: number; last_charge?: string | null }> } | null
@@ -281,4 +281,16 @@ export function deterministicBriefToInsights(brief: DeterministicBrief) {
     { type: 'forecast', icon: '', title: brief.week.title, detail: brief.week.detail, priority: 'medium', category: 'WEEK', source: 'live' as const },
     { type: 'forecast', icon: '', title: brief.household.title, detail: brief.household.detail, priority: 'medium', category: 'HOUSEHOLD', source: 'live' as const },
   ]
+}
+
+// For Today, surface the largest projected overrun that can still be avoided.
+// Already exceeded budgets have a separate alert. Never count a fixed bill as a cut.
+export function spendingRisk(summary: BriefSummary) {
+  const rows = summary.current_month?.budget_vs_actual ?? []
+  return rows.flatMap(row => {
+    if (row.is_fixed || row.is_non_monthly || !CONTROLLABLE.has(row.category)
+      || !(row.budget > 0) || row.spent > row.budget || row.projected_month_total == null) return []
+    const excess = Math.round(row.projected_month_total - row.budget)
+    return excess > 0 ? [{ category: row.category, excess, remaining: row.budget - row.spent }] : []
+  }).sort((a, b) => b.excess - a.excess)[0] ?? null
 }

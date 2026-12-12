@@ -11,6 +11,10 @@ vi.mock('framer-motion', async () => {
   return {
     motion: tags,
     m: tags,
+    Reorder: {
+      Group: ({ children, className }: { children: React.ReactNode; className?: string }) => React.createElement('ul', { className }, children),
+      Item: ({ children }: { children: React.ReactNode }) => React.createElement('li', {}, children),
+    },
     useDragControls: () => ({ start: () => {} }),
     AnimatePresence: ({ children }: any) => children,
     LazyMotion: ({ children }: any) => children,

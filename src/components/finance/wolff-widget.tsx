@@ -6,11 +6,10 @@ import { ArrowUpRight, ChevronDown, MessageCircle } from 'lucide-react'
 import { PushToggle } from '@/components/finance/push-toggle'
 import { WolffAvatar } from '@/components/brand-logo'
 import { Card } from '@/components/ui/card'
-import { StatusPill } from '@/components/ui/status-pill'
 import { useFinanceData } from '@/hooks/use-finance-data'
-import { buildDeterministicBrief, type BriefSummary } from '@/lib/deterministic-brief'
+import { buildDeterministicBrief, spendingRisk, type BriefSummary } from '@/lib/deterministic-brief'
 import { insightFreshnessLevel, isInsightUsable, type FreshnessLevel } from '@/lib/insight-freshness'
-import { formatDateShort } from '@/lib/format'
+import { formatDateShort, formatMoney } from '@/lib/format'
 import { mexicoCityToday } from '@/lib/dates'
 import { MiniMarkdown, withMoneySpans } from '@/lib/mini-markdown'
 import { cn } from '@/lib/utils'
@@ -128,6 +127,33 @@ function SelfFetchingWolffWidget() {
   )
 }
 
+function monthlyTip(summary: BriefSummary, live: ReturnType<typeof buildDeterministicBrief>, overBudgetShown: boolean) {
+  if (live.directive.rule === 'big-bill') return { ...live.directive, cta: 'View bill' }
+  if (live.directive.rule === 'over-budget') {
+    if (!overBudgetShown) return { ...live.directive, cta: 'Review budgets' }
+    return { ...live.coach, detail: 'Ask Mona which other expenses could offset the extra spending.', cta: 'Ask Mona' }
+  }
+
+  const risk = spendingRisk(summary)
+  if (risk) {
+    const prompt = `Review our ${risk.category} transactions this month. What one change could keep us within budget and protect our WEST apartment savings? Give a realistic MXN estimate.`
+    return {
+      title: `${risk.category} could go ${formatMoney(risk.excess)} over budget`,
+      detail: risk.remaining > 0
+        ? `You have ${formatMoney(risk.remaining)} left for ${risk.category} this month.`
+        : `You’ve used the full ${risk.category} budget for this month.`,
+      url: `/finance/ask?prompt=${encodeURIComponent(prompt)}`,
+      cta: 'Ask Mona how to stay within budget',
+    }
+  }
+  return {
+    title: 'What’s driving our spending?',
+    detail: 'Ask Mona to check recent purchases for unusual charges and find one place to save.',
+    url: `/finance/ask?prompt=${encodeURIComponent('Which purchases stand out this month? Check for unusual charges and suggest one realistic way to save for WEST.')}`,
+    cta: 'Review with Mona',
+  }
+}
+
 function WolffWidgetView({ insights, proactive, summary, loading = false, now = new Date(), overBudgetShown = false }: WolffWidgetProps) {
   const [showLast, setShowLast] = useState(false)
   const failed = insights === null
@@ -137,7 +163,7 @@ function WolffWidgetView({ insights, proactive, summary, loading = false, now = 
     && isInsightUsable(generatedAt, { now, category: 'WIDGET' })
 
   const llmDirective = llmUsable ? pickDirective(items) : null
-  const llmWeek = llmUsable ? items.find(i => category(i) === 'WEEK') || null : null
+  const week = llmUsable ? items.find(i => category(i) === 'WEEK') || null : null
   const live = !llmDirective && summary ? buildDeterministicBrief(summary, { now }) : null
 
   // The brief we are NOT showing as current: archived items (v2) or the stale LLM set.
@@ -149,21 +175,12 @@ function WolffWidgetView({ insights, proactive, summary, loading = false, now = 
     : insights?.llm_generated_at ?? generatedAt
   const lastDate = lastBriefAt ? formatDateShort(new Date(lastBriefAt)) : null
 
-  // When the overrun is already a Needs attention row, Mona offers the coaching
-  // question instead of restating it.
-  const coachInstead = Boolean(live && overBudgetShown && live.directive.rule === 'over-budget')
   const directive = llmDirective
     ? { title: llmDirective.title, detail: llmDirective.detail, url: llmDirective.url, cta: 'Open' }
-    : live && coachInstead ? { title: live.coach.title, detail: `${live.week.title}. ${live.week.detail}.`, url: live.coach.url, cta: 'Ask Mona' }
-    : live ? { title: live.directive.title, detail: live.directive.detail, url: live.directive.url, cta: 'Open' } : null
+    : live && summary ? monthlyTip(summary, live, overBudgetShown) : null
   const level: FreshnessLevel | 'live' = llmDirective ? insightFreshnessLevel(generatedAt, now) : live ? 'live' : insightFreshnessLevel(generatedAt, now)
   const stamp = llmDirective && generatedAt ? `Mona’s brief · ${timeStamp(generatedAt)}` : live ? 'Built from today’s numbers' : failed ? 'Brief unavailable' : 'Brief out of date'
 
-  const suggestions = [
-    { label: 'Plan a date night', prompt: 'Can we afford a date night this week while staying on track with our goals?' },
-    live && !coachInstead ? { label: 'Ask about this', prompt: live.coach.title } : { label: 'Review a purchase', prompt: 'Help me check a purchase against our budget and goals.' },
-  ]
-  const week = llmWeek ? { title: llmWeek.title, detail: llmWeek.detail } : live && !coachInstead ? live.week : null
   // A proactive note is current only on the Mexico City day it was written;
   // older ones (figures may have moved) sit behind a dated "earlier note".
   const proactiveCurrent = Boolean(proactive?.created_at && !Number.isNaN(new Date(proactive.created_at).getTime())
@@ -185,7 +202,6 @@ function WolffWidgetView({ insights, proactive, summary, loading = false, now = 
 
       {loading ? <div className="my-5 h-20 animate-pulse rounded-xl bg-surface-2" aria-label="Loading daily brief" /> : (
         <div className="mt-4 flex-1">
-          {live && <StatusPill tone="positive" className="mb-2 text-[0.75rem]">Live plan</StatusPill>}
           <h3 className="text-lg font-semibold leading-snug tracking-tight text-fg">
             {directive?.title ? withMoneySpans(directive.title) : (failed ? 'Your numbers are ready. The brief can wait.' : 'Mona’s brief is out of date.')}
           </h3>
@@ -213,15 +229,12 @@ function WolffWidgetView({ insights, proactive, summary, loading = false, now = 
         </div>
       )}
 
-      <div className="mt-4 flex flex-wrap gap-2">
-        {suggestions.map(({ label, prompt }) => (
-          <Link key={label} href={`/finance/ask?prompt=${encodeURIComponent(prompt)}`} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border px-3 text-label font-medium text-fg-secondary hover:border-border-strong hover:text-fg sm:flex-none sm:justify-start">
-            {label}<ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </Link>
-        ))}
-      </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <Link href="/finance/insights" className="inline-flex min-h-9 items-center gap-1 text-label font-medium text-fg-secondary hover:text-fg">Daily brief <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" /></Link>
+        <Link href={`/finance/ask?prompt=${encodeURIComponent('Help me check a purchase against this month’s budget and our WEST apartment savings plan. Ask me the price first.')}`}
+          className="inline-flex min-h-11 items-center gap-1 text-label font-medium text-primary">
+          Check a purchase <ArrowUpRight className="size-3.5" aria-hidden="true" />
+        </Link>
         <PushToggle />
       </div>
 

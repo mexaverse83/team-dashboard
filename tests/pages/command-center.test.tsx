@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase'
 import CommandCenter from '@/components/finance/command-center-client'
 import { buildAttentionItems } from '@/components/finance/command-center/attention'
 import { BillsTimeline } from '@/components/finance/bills-timeline'
+import { mexicoCityToday } from '@/lib/dates'
 import { refreshFinanceData } from '@/lib/finance-navigation'
 
 const auth = vi.hoisted(() => ({ owner: null as string | null }))
@@ -70,24 +71,23 @@ describe('home', () => {
     render(<CommandCenter />)
     expect(await screen.findByText('$22,000')).toBeInTheDocument()
     expect(screen.getByLabelText('Loading WEST plan')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Can we spend?' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /WEST apartment/ })).toBeVisible()
   })
 
-  it('colours the WEST bar against capacity and shows the stretch target as a marker only', async () => {
+  it('uses the monthly plan from the fallback WEST projection', async () => {
     west.fetch.mockResolvedValue({ ...fixture.west, savings_plan: { ...fixture.west.savings_plan, purchase_gap: 400000, months: [{ month, target: 26000, capacity: 20000 }] } })
     render(<CommandCenter />)
     const bar = await screen.findByRole('progressbar', { name: 'Projected savings vs the WEST plan' })
     expect(bar).toHaveAttribute('aria-valuemax', '20000')
-    expect(within(bar).getByTestId('plan-marker')).toBeInTheDocument()
-    expect(screen.getByText('$2k ahead of the plan')).toBeInTheDocument()
-    expect(screen.getByTestId('stretch-caption')).toHaveTextContent('Stretch $26k/mo funds WEST fully · $4k short of it this month · purchase gap $400k')
+    expect(screen.getByText('$2,000').closest('p')).toHaveTextContent('$2,000 above the $20,000 monthly plan.')
+    expect(screen.getByText('$26,000')).not.toBeVisible()
     expect(screen.queryByText(/All 2026 goals/)).not.toBeInTheDocument()
   })
 
   it('never shows a stale Spanish brief as current advice', async () => {
     render(<CommandCenter />)
     const mona = (await screen.findByRole('heading', { name: 'Mona’s take' })).closest('[aria-labelledby="wolff-command-title"]') as HTMLElement
-    await waitFor(() => expect(within(mona).getByText('Live plan')).toBeInTheDocument())
+    await waitFor(() => expect(within(mona).getByText('Built from today’s numbers')).toBeInTheDocument())
     expect(screen.queryByText(/Protege/)).not.toBeInTheDocument()
     fireEvent.click(within(mona).getByRole('button', { name: /Show last brief/ }))
     expect(within(mona).getByText((_, el) => el?.tagName === 'P' && /Protege \$108,231/.test(el.textContent || ''))).toBeInTheDocument()
@@ -107,7 +107,7 @@ describe('home', () => {
     const from = vi.spyOn(supabase, 'from')
     render(<CommandCenter />)
     expect(await screen.findByText('Tacos')).toBeInTheDocument()
-    expect(screen.getByLabelText('Spent this month by owner')).toHaveTextContent('B$5.2k')
+    expect(screen.getByLabelText('Spent this month by owner')).toHaveTextContent('Bernardo $5,200')
     expect(from).not.toHaveBeenCalledWith('finance_transactions')
   })
 
@@ -120,8 +120,8 @@ describe('home', () => {
     expect(screen.queryByText('Weekly groceries')).not.toBeInTheDocument()
     expect(screen.getByText('Tacos')).toBeInTheDocument()
     expect(screen.getByText('Laura’s latest')).toBeInTheDocument()
-    expect(within(screen.getByLabelText('Spent this month by owner')).getByText('L').parentElement).toHaveClass('font-semibold')
-    expect(screen.getByText(/Laura spent/)).toHaveTextContent('Laura spent $3k this month')
+    expect(within(screen.getByLabelText('Spent this month by owner')).getByText(/Laura/)).toHaveClass('font-semibold')
+    expect(screen.getByLabelText('Spent this month by owner')).toHaveTextContent('Laura $3,000')
   })
 
   it('shows a budget overrun once: Needs attention, not again in Mona’s take or Budgets', async () => {
@@ -174,7 +174,7 @@ describe('needs attention', () => {
   it('caps at three rows, worst budget first, and skips fixed or non-monthly rows', () => {
     const items = buildAttentionItems({
       current_month: { month: '2026-10', budget_vs_actual: [row('Transport', 5767, 5500), row('Other', 16961, 5000), row('Rent', 46000, 45000, { is_fixed: true }), row('Electricity', 6067, 5000, { is_non_monthly: true, status: 'over' })] },
-      baby_plan: { checklist: [{ id: 'imss', title: 'Confirm IMSS weeks', window_end: '2026-10-31' }], untagged_candidates: 4 },
+      baby_plan: { checklist: [{ id: 'imss', title: 'Confirm IMSS weeks', window_end: '2026-10-31' }] },
       goal_funding: { overdue_goals: [{ name: 'Car' }] },
     }, '2026-10-28')
     expect(items).toHaveLength(3)
@@ -185,9 +185,34 @@ describe('needs attention', () => {
     expect(items[2].title).toBe('Confirm IMSS weeks')
   })
 
-  it('links untagged baby spend to the family review', () => {
-    const items = buildAttentionItems({ current_month: { month: '2026-10', budget_vs_actual: [] }, baby_plan: { untagged_candidates: 2 } }, '2026-10-12')
-    expect(items).toEqual([expect.objectContaining({ id: 'baby-untagged', href: '/finance/family#baby-review' })])
+  it('offers tagging, weekly amounts and cash setup as optional widgets', async () => {
+    stubFetch({ summary: { ...summary, baby_plan: { untagged_candidates: 2 } } })
+    render(<CommandCenter />)
+    const customize = await screen.findByRole('button', { name: 'Customize' })
+    expect(screen.queryByText(/Review possible baby expenses/)).toBeNull()
+    expect(screen.queryByText('Today’s pace')).toBeNull()
+    expect(screen.queryByText('Cash outlook')).toBeNull()
+    fireEvent.click(customize)
+    for (const name of ['Weekly budget', 'Cash outlook', 'Baby expense review']) {
+      fireEvent.click(screen.getByRole('button', { name: 'Add ' + name }))
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.getByText(/Review possible baby expenses/)).toHaveAttribute('href', '/finance/family#baby-review')
+    expect(screen.getByText('Today’s pace')).toBeVisible()
+    expect(screen.getByText('Cash outlook')).toBeVisible()
+  })
+
+  it('still surfaces a projected cash shortfall before expanding any tools', async () => {
+    const date = mexicoCityToday()
+    stubFetch({
+      planner: { entries: [{ kind: 'account', date, balance: 1000, protected: 300 }] },
+      forecast: { events: [], series: [{ date, net: -900, running_balance: -900 }] },
+    })
+    render(<CommandCenter />)
+    const warning = await screen.findByRole('link', { name: /Cash could run.*short/ })
+    expect(warning).toBeVisible()
+    expect(within(warning).getByText('$200')).toHaveAttribute('data-money')
+    expect(warning).toHaveAttribute('href', '/finance/plan?view=calendar')
   })
 })
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { DashboardWidgets } from '@/components/finance/command-center/board-widgets'
 import { PaymentBoard } from '@/components/finance/planner/payment-board'
 import { monthPayments } from '@/lib/payment-board'
@@ -50,22 +50,53 @@ describe('Board theme', () => {
     expect(screen.getByText(/No payments match/)).toBeInTheDocument()
   })
 
-  it('preserves widget visibility and order on reload and across all appearances', () => {
-    const app = <><ThemeToggle /><DashboardWidgets mona="A" plans="B" budgets="C" activity="D" schedule="E" /></>
-    const view = render(app)
-    const group = screen.getByRole('region', { name: 'Dashboard widgets' })
-    fireEvent.click(within(group).getByText('Customize'))
-    fireEvent.click(screen.getByRole('button', { name: 'Move Mona’s take down' }))
-    fireEvent.click(screen.getByLabelText('Recent activity'))
+  const widgets = {
+    apartment: 'Apartment', spending: 'Spent', mona: 'Advice', activity: 'Purchases',
+    west: 'Delivery', baby: 'Family', budgets: 'Budgets', schedule: 'Schedule', weekly: 'Weekly',
+  }
+  const board = (open = true) => <DashboardWidgets widgets={widgets} open={open} onClose={() => {}} />
+  const order = () => Array.from(document.querySelectorAll<HTMLElement>('[data-widget]'), el => el.dataset.widget)
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+
+  it('preserves widget visibility, size and order across reloads and appearances', () => {
+    const view = render(board())
+    click('Move WEST apartment down')
+    click('Hide Recent activity')
+    click('Add Weekly budget')
+    click('Make Household spending full width')
     view.unmount()
-    render(app)
-    expect(screen.queryByText('D')).toBeNull()
-    expect(screen.getByText('B').nextElementSibling).toHaveTextContent('A')
+    render(<><ThemeToggle />{board(false)}</>)
     for (const name of ['Monday Light', 'Monday Dark', 'System']) {
       fireEvent.click(screen.getByRole('radio', { name }))
-      expect(screen.queryByText('D')).toBeNull()
-      expect(screen.getByText('B').nextElementSibling).toHaveTextContent('A')
-      expect(screen.getByText('Customize')).toBeInTheDocument()
+      expect(order().slice(0, 2)).toEqual(['spending', 'apartment'])
+      expect(order().at(-1)).toBe('weekly')
+      expect(screen.queryByText('Purchases')).toBeNull()
+      expect(document.querySelector('[data-widget="spending"]')).toHaveClass('lg:col-span-2')
     }
+  })
+
+  it('migrates the five original widgets, including hidden family cards', () => {
+    localStorage.setItem('mona:board-widgets', JSON.stringify({
+      order: ['schedule', 'plans', 'budgets', 'mona', 'activity'], hidden: ['plans', 'activity'],
+    }))
+    render(board())
+    expect(order()).toEqual(['apartment', 'spending', 'schedule', 'budgets', 'mona'])
+    click('Add Baby plan')
+    expect(order().at(-1)).toBe('baby')
+    expect(order()).not.toContain('west')
+    click('Reset layout')
+    expect(order()).toEqual(['apartment', 'spending', 'mona', 'activity', 'budgets', 'schedule', 'west', 'baby'])
+  })
+
+  it('keeps unavailable widgets in place while others move and offers recovery after hiding everything', () => {
+    localStorage.setItem('mona:board-widgets', JSON.stringify({ version: 2, order: ['apartment', 'education', 'activity'], wide: [] }))
+    const view = render(board())
+    click('Move Recent activity up')
+    expect(JSON.parse(localStorage.getItem('mona:board-widgets')!).order).toEqual(['activity', 'education', 'apartment'])
+    click('Hide Recent activity')
+    click('Hide WEST apartment')
+    expect(screen.getByText(/Choose Customize/)).toBeVisible()
+    view.rerender(<DashboardWidgets widgets={{ ...widgets, education: 'School' }} open onClose={() => {}} />)
+    expect(order()).toEqual(['education'])
   })
 })

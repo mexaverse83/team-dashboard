@@ -1,8 +1,9 @@
 'use client'
 
+import { useState } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
-import { ChevronDown, Landmark, LockKeyhole, RefreshCw, ShieldCheck } from 'lucide-react'
+import { Landmark, LockKeyhole, RefreshCw, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { ErrorState } from '@/components/ui/error-state'
 import { Segmented } from '@/components/ui/segmented'
@@ -10,16 +11,16 @@ import { BillsTimeline, type ForecastEvent } from '@/components/finance/bills-ti
 import { DailySpendingPlan } from '@/components/finance/daily-spending-plan'
 import { BudgetWatch } from '@/components/finance/budget-watch'
 import { WolffWidget, proactiveFromChat, type InsightsPayload } from '@/components/finance/wolff-widget'
-import { MonthProjectionCard } from '@/components/finance/month-projection-card'
+import { HouseholdSpendingCard, MonthProjectionCard } from '@/components/finance/month-projection-card'
 import { InstallPrompt } from '@/components/finance/install-prompt'
 import { useFinanceData } from '@/hooks/use-finance-data'
-import { plannedPayments, plannedSeries } from '@/lib/household-plan'
+import { cashOutlook, plannedPayments, plannedSeries } from '@/lib/household-plan'
 import { Coverage } from './planner/coverage'
 import { usePlan } from './planner/use-plan'
 import { useRefreshReport } from './command-center/use-refresh-report'
 import { fetchWestProjection } from '@/lib/west-projection-client'
-import { MX_TIME_ZONE, mexicoCityToday, monthEndKey, parseLocalDateKey } from '@/lib/dates'
-import { formatCompact, formatDateShort, formatDelta, formatWeekdayShort } from '@/lib/format'
+import { MX_TIME_ZONE, mexicoCityToday, parseLocalDateKey } from '@/lib/dates'
+import { formatCompact, formatDateShort, formatDelta, formatMoney, formatWeekdayShort } from '@/lib/format'
 import { canonicalOwner, ownersEqual } from '@/lib/owners'
 import { cn } from '@/lib/utils'
 import type { Summary, Forecast } from './command-center/types'
@@ -70,6 +71,7 @@ function greeting(now: Date): string {
 }
 
 export default function CommandCenterClient() {
+  const [customizing, setCustomizing] = useState(false)
   const plan = usePlan()
   const { owner: viewer } = useViewer()
   const [scope, setScope] = useHomeScope()
@@ -114,11 +116,24 @@ export default function CommandCenterClient() {
   const recentRows = allRecent && (scopeOwner ? allRecent.filter(r => ownersEqual(r.owner, scopeOwner)) : allRecent).slice(0, RECENT_ROWS)
 
   const attention = summary ? buildAttentionItems(summary, today) : []
-  const attentionCategories = attention.flatMap(item => item.category ? [item.category] : [])
   const upcoming = (forecastQ.error ? undefined : forecastQ.data?.events) ?? upcomingEvents(summary, undefined)
   const confirmedEntries = plan.query.error ? [] : plan.entries
+  const outlook = !forecastQ.error && forecastQ.data && cashOutlook(confirmedEntries, forecastQ.data.series, today)
+  if (outlook && outlook.low < 0) {
+    const amount = formatMoney(-outlook.low)
+    attention.unshift({
+      id: 'cash-shortfall',
+      tone: 'negative',
+      title: `Cash could run ${amount} short on ${formatDateShort(outlook.date)}`,
+      titleMoney: amount,
+      detail: 'Based on scheduled payments and cash outside your reserve.',
+      href: '/finance/plan?view=calendar',
+      cta: 'Review',
+    })
+  }
+  const attentionCategories = attention.flatMap(item => item.category ? [item.category] : [])
   const payments = plannedPayments(confirmedEntries)
-  const openActions = confirmedEntries.filter(e=>e.kind==='review' && !e.done && e.date<=today)
+  const openActions = confirmedEntries.filter(e => e.kind === 'review' && !e.done && e.date <= today)
   const events = upcoming || payments.length ? [...(upcoming ?? []), ...payments] : null
   const proactive = chatQ.data === undefined ? (chatQ.error ? null : undefined) : proactiveFromChat(chatQ.data)
 
@@ -161,17 +176,21 @@ export default function CommandCenterClient() {
 
   return (
     <div className="mx-auto flex w-full max-w-[1200px] min-w-0 flex-col gap-5 sm:gap-6">
-      <header className="flex items-end justify-between gap-3">
+      <header className="flex flex-wrap items-end justify-between gap-2">
         <div className="min-w-0">
           <p className="text-label font-medium text-fg-tertiary">Today · {dateLine} · {daysLeft} day{daysLeft === 1 ? '' : 's'} left in {monthName}</p>
           <h1 className="mt-1 text-[1.75rem] font-semibold leading-[2.125rem] tracking-[-0.02em] text-fg">{greeting(now)}{viewer ? `, ${viewer}` : ''}</h1>
           <p role="status" className="mt-1 text-label text-fg-tertiary">{refreshing ? 'Refreshing your finances…' : updatedAt ? `Updated ${updatedAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : ''}</p>
         </div>
-        <div className="flex shrink-0 flex-col-reverse items-end gap-2 sm:flex-row sm:items-center">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {viewer && (
             <Segmented ariaLabel="Whose view" size="sm" value={scope} onChange={setScope}
               options={[{ value: 'you', label: 'You' }, { value: 'together', label: 'Together' }]} />
           )}
+          <button type="button" onClick={() => setCustomizing(true)} aria-haspopup="dialog"
+            className="flex min-h-11 items-center gap-2 rounded-xl border border-border bg-surface px-3 text-sm font-medium text-primary hover:bg-surface-2">
+            <SlidersHorizontal className="size-4" aria-hidden="true" />Customize
+          </button>
           <button type="button" aria-label="Refresh" title="Refresh" onClick={refreshAll} disabled={refreshing}
             className="flex h-11 w-11 items-center justify-center rounded-xl border border-border text-fg-secondary hover:bg-surface-2 hover:text-fg disabled:opacity-50">
             <RefreshCw className={cn('h-4 w-4', refreshing && 'animate-spin')} aria-hidden="true" />
@@ -181,76 +200,63 @@ export default function CommandCenterClient() {
 
       {summaryQ.error && <p role="alert" className="rounded-xl border border-warning/30 bg-warning-bg p-3 text-sm text-fg">Could not refresh your finances. Showing the last successful update{updatedAt ? ` from ${updatedAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : ''}.</p>}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-5">
-        <DailySpendingPlan summary={summary} westTarget={westPlan?.month_target ?? null} ownerSpent={scopedSpend} />
-        <Coverage plan={plan} today={today} forecast={forecastQ.error ? undefined : forecastQ.data} />
-      </div>
-      {openActions.length>0 && <Link href="/finance/plan?view=review" className="plan-row rounded-xl border border-border bg-surface px-4">
-        <strong>{openActions.length} shared action{openActions.length===1?'':'s'} due</strong><span className="text-primary">Review together →</span>
+      {openActions.length > 0 && <Link href="/finance/plan?view=review" className="plan-row rounded-xl border border-border bg-surface px-4">
+        <strong>{openActions.length} shared action{openActions.length === 1 ? '' : 's'} due</strong><span className="text-primary">Review together →</span>
       </Link>}
       {attention.length > 0 && <NeedsAttention items={attention} />}
-      <MonthProjectionCard
-        projection={summary.month_projection}
-        westPlan={westPlan}
-        monthLabel={monthName}
-        monthEndLabel={formatDateShort(parseLocalDateKey(monthEndKey(month)))}
-        dayOfMonth={cm.day_of_month}
-        daysInMonth={cm.days_in_month}
-        ownerSpend={ownerSpend}
-        highlightOwner={scopeOwner}
-      />
 
       <DashboardWidgets
-        mona={<WolffWidget insights={insightsQ.error ? null : insightsQ.data} proactive={proactive} summary={summary} loading={insightsQ.loading} overBudgetShown={attentionCategories.length > 0} />}
-        activity={<RecentActivity rows={recentRows} scopeOwner={scopeOwner} />}
-        plans={
-          <div className="grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(210px,1fr))]">
-            <WestProgressCard plan={westPlan} />
-            <BabyProgressCard plan={baby ?? undefined} />
-          </div>
-        }
-        budgets={<BudgetWatch summary={summary} exclude={attentionCategories} />}
-        schedule={
-          <Card>
-            <SectionHeader title="Next 14 days" subtitle="Bills, income and plan events" action={{ label: 'Manage', href: '/finance/plan?view=calendar' }} />
-            {events ? <BillsTimeline events={events} moreHref="/finance/plan?view=calendar" daysAhead={14} maxItems={6} today={today} /> : forecastQ.error ? <p className="py-4 text-sm text-fg-tertiary">Upcoming bills unavailable. Refresh to retry.</p> : <div className="h-24 animate-pulse rounded-lg bg-surface-2" aria-label="Loading upcoming bills" />}
-          </Card>
-        }
-      />
-
-      <details className="group rounded-xl border border-border bg-surface">
-        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 sm:px-5 [&::-webkit-details-marker]:hidden">
-          <span>
-            <span className="block text-[0.9375rem] font-semibold text-fg">More</span>
-            <span className="block text-label text-fg-tertiary">Net worth, emergency runway, planned spend, cash-flow forecast, education fund</span>
-          </span>
-          <ChevronDown className="h-4 w-4 shrink-0 text-fg-tertiary transition-transform group-open:rotate-180" aria-hidden="true" />
-        </summary>
-        <div className="space-y-4 border-t border-border p-4 sm:p-5">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {nw ? (
-              <KpiCard icon={Landmark} label="Net worth" href="/finance/investments" value={formatCompact(nw.net_worth)}
-                sublabel={<>
-                  <span data-money>Assets {formatCompact(nw.total_assets)} · Debts {formatCompact(nw.total_liabilities)}</span>
-                  {nwDelta != null && nwDelta !== 0 && <span className={cn('mt-0.5 block', nwDelta > 0 ? 'text-positive' : 'text-negative')} data-money>{formatDelta(nwDelta)} since {nwSince ? formatDateShort(parseLocalDateKey(nwSince)) : 'last month'}</span>}
-                </>} />
-            ) : (
-              <KpiCard icon={Landmark} label="Net worth" href="/finance/investments" value="—" money={false} sublabel={netWorthQ.loading ? 'Loading…' : netWorthQ.error ? 'Snapshot unavailable' : 'No snapshot yet'} />
-            )}
+        open={customizing}
+        onClose={() => setCustomizing(false)}
+        widgets={{
+          apartment: <MonthProjectionCard projection={summary.month_projection} westPlan={westPlan} monthLabel={monthName} />,
+          spending: <HouseholdSpendingCard monthLabel={monthName} spent={cm.total_spent} variable={summary.variable} ownerSpend={ownerSpend} highlightOwner={scopeOwner} />,
+          mona: <WolffWidget insights={insightsQ.error ? null : insightsQ.data} proactive={proactive} summary={summary} loading={insightsQ.loading} overBudgetShown={attentionCategories.length > 0} />,
+          activity: <RecentActivity rows={recentRows} scopeOwner={scopeOwner} />,
+          west: westPlan === null ? null : <WestProgressCard plan={westPlan} />,
+          baby: baby && <BabyProgressCard plan={baby} />,
+          budgets: <BudgetWatch summary={summary} exclude={attentionCategories} />,
+          schedule: (
+            <Card>
+              <SectionHeader title="Next 14 days" subtitle="Bills, income and plan events" action={{ label: 'Manage', href: '/finance/plan?view=calendar' }} />
+              {events ? <BillsTimeline events={events} moreHref="/finance/plan?view=calendar" daysAhead={14} maxItems={6} today={today} /> : forecastQ.error ? <p className="py-4 text-sm text-fg-tertiary">Upcoming bills unavailable. Refresh to retry.</p> : <div className="h-24 animate-pulse rounded-lg bg-surface-2" aria-label="Loading upcoming bills" />}
+            </Card>
+          ),
+          weekly: <DailySpendingPlan summary={summary} westTarget={westPlan?.month_target ?? null} ownerSpent={scopedSpend} />,
+          coverage: <Coverage plan={plan} today={today} forecast={forecastQ.error ? undefined : forecastQ.data} />,
+          tagging: summary.baby_plan?.untagged_candidates ? (
+            <Link href="/finance/family#baby-review" className="flex min-h-11 items-center rounded-xl border border-border bg-surface p-4 text-sm font-medium text-primary">
+              Review possible baby expenses ({summary.baby_plan.untagged_candidates}) →
+            </Link>
+          ) : null,
+          netWorth: nw ? (
+            <KpiCard icon={Landmark} label="Net worth" href="/finance/investments" value={formatCompact(nw.net_worth)}
+              sublabel={<>
+                <span data-money>Assets {formatCompact(nw.total_assets)} · Debts {formatCompact(nw.total_liabilities)}</span>
+                {nwDelta != null && nwDelta !== 0 && <span className={cn('mt-0.5 block', nwDelta > 0 ? 'text-positive' : 'text-negative')} data-money>{formatDelta(nwDelta)} since {nwSince ? formatDateShort(parseLocalDateKey(nwSince)) : 'last month'}</span>}
+              </>} />
+          ) : (
+            <KpiCard icon={Landmark} label="Net worth" href="/finance/investments" value="—" money={false} sublabel={netWorthQ.loading ? 'Loading…' : netWorthQ.error ? 'Snapshot unavailable' : 'No snapshot yet'} />
+          ),
+          emergency: (
             <KpiCard icon={ShieldCheck} label="Emergency runway" href="/finance/emergency-fund" money={false}
               value={`${ef.months_covered.toFixed(1)} mo`}
               sublabel={<span><span data-money>{formatCompact(ef.current)}</span> reserve · {ef.essentials_basis === 'manual' ? 'manual essentials' : 'of essentials'}{efStaleDays != null && efStaleDays > 45 ? <span className="mt-0.5 block text-warning">Balance confirmed {efStaleDays} days ago</span> : null}</span>} />
+          ),
+          planned: (
             <KpiCard icon={LockKeyhole} label="Planned spend" href="/finance/budget-builder" money={false}
               value={plannedPct != null ? `${plannedPct}%` : '—'}
               sublabel={<span>of income · <span data-money>{formatCompact(planned)}</span> planned · <span data-money>{formatCompact(summary.cash_flow.discretionary_available)}</span> typical monthly surplus</span>} />
-          </div>
-          <Card>
-            <SectionHeader title="Cumulative change" subtitle="Next 30 days from zero, including estimated everyday spending" />
-            {forecastQ.data && !forecastQ.error ? <ForecastChart data={plannedSeries(confirmedEntries,forecastQ.data.series)} height={220} /> : <p className="py-8 text-center text-sm text-fg-tertiary">{forecastQ.error ? 'Forecast unavailable' : 'Loading forecast…'}</p>}
-          </Card>
-          {education && <div className="grid gap-4 lg:grid-cols-2"><EducationFundCard education={education} /></div>}
-        </div>
-      </details>
+          ),
+          forecast: (
+            <Card>
+              <SectionHeader title="Cumulative change" subtitle="Next 30 days from zero, including estimated everyday spending" />
+              {forecastQ.data && !forecastQ.error ? <ForecastChart data={plannedSeries(confirmedEntries, forecastQ.data.series)} height={220} /> : <p className="py-8 text-center text-sm text-fg-tertiary">{forecastQ.error ? 'Forecast unavailable' : 'Loading forecast…'}</p>}
+            </Card>
+          ),
+          education: education && <EducationFundCard education={education} />,
+        }}
+      />
 
       <InstallPrompt />
     </div>

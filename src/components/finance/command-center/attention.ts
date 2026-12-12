@@ -27,7 +27,6 @@ export interface AttentionSummary {
   } | null
   baby_plan?: {
     checklist?: Array<{ id: string; title: string; window_end: string }>
-    untagged_candidates?: number
   } | null
   goal_funding?: { overdue_goals?: Array<{ name: string }> } | null
 }
@@ -94,20 +93,7 @@ export function buildAttentionItems(summary: AttentionSummary, todayKey: string)
     })
   }
 
-  // 4. Prenatal spend missing the baby tag (count from the summary).
-  const untagged = Number(summary.baby_plan?.untagged_candidates) || 0
-  if (untagged > 0) {
-    items.push({
-      id: 'baby-untagged',
-      tone: 'neutral',
-      title: `${untagged} likely baby expense${untagged === 1 ? '' : 's'} not tagged`,
-      detail: 'Tag them so the baby envelope stays accurate',
-      href: '/finance/family#baby-review',
-      cta: 'Tag',
-    })
-  }
-
-  // 5. Goals past their target date.
+  // 4. Goals past their target date.
   const overdue = summary.goal_funding?.overdue_goals || []
   if (overdue.length > 0) {
     items.push({
