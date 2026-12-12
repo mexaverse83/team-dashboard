@@ -102,6 +102,7 @@ export const primaryFinanceSections: FinanceNavSection[] = [
     label: 'Wealth',
     items: [
       wealthNavItem,
+      { href: '/finance/decisions', label: 'Family decisions', icon: Calculator, description: 'Compare cash and mortgages, education and retirement', keywords: ['west', 'apartment', 'mortgage', 'baby', 'afore'] },
       { href: '/finance/investments', label: 'Investments', icon: TrendingUp, description: 'Portfolio, crypto, real estate and retirement', keywords: ['west', 'gbm', 'stocks', 'real estate', 'net worth'] },
       { href: '/finance/debt', label: 'Debt Planner', icon: Landmark, description: 'Balances and payoff strategy' },
     ],

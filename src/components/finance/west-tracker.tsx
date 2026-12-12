@@ -512,6 +512,7 @@ export function WestTracker({ privateEquityExit = null }: { privateEquityExit?: 
               <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-violet-500 to-purple-600 flex items-center justify-center text-xl">🏗️</div>
               <div>
                 <h2 className="text-xl sm:text-2xl font-bold tracking-tight">WEST Apartment</h2>
+                <Link href="/finance/decisions" className="text-sm font-semibold text-primary">Cash or mortgage? →</Link>
                 <p className="text-sm text-[hsl(var(--text-secondary))]">
                   Target: <span className="font-semibold text-[hsl(var(--foreground))]">{fmtMXN(target)}</span>
                 </p>

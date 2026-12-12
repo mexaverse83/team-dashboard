@@ -117,6 +117,7 @@ export function Wealth() {
           </Button>
         }
       />
+      <Link className="text-sm font-semibold text-primary" href="/finance/decisions">Compare WEST loans, education and retirement →</Link>
       {q.error && (
         <ErrorState
           title="Balance sheet unavailable"

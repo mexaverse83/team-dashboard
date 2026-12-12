@@ -25,7 +25,7 @@ describe('Sidebar', () => {
     expect(Object.fromEntries(primaryFinanceSections.map(s => [s.label, s.items.map(i => i.label)]))).toEqual({
       Activity: ['Transactions', 'Reports'],
       Plan: ['Household plan', 'Budgets', 'Subscriptions', 'MSI Installments', 'Income', 'Goals', 'Family & Baby', 'Emergency Fund'],
-      Wealth: ['Balance sheet', 'Investments', 'Debt Planner'],
+      Wealth: ['Balance sheet', 'Family decisions', 'Investments', 'Debt Planner'],
       Mona: ['Ask Mona', 'Daily Brief'],
     })
     expect(moreFinanceSection.items.map(i => i.label)).toEqual(['Settings', 'Spending Audit', 'Auto Rules', 'Budget Builder'])

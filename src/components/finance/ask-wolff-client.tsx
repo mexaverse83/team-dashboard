@@ -45,6 +45,8 @@ interface ChatMessage {
 
 const SUGGESTIONS = [
   'What is our one financial move today?',
+  'How should we pay for WEST?',
+  'How much can we invest for education and retirement?',
   'Can we afford dinner out this weekend?',
   'How are we doing vs the WEST plan?',
   'How much should move to GBM this month?',
@@ -259,7 +261,8 @@ export default function AskWolffClient() {
         </Button>
       </div>
 
-      <nav aria-label="Check the numbers" className="flex justify-between gap-2 text-label font-semibold text-primary">
+      <nav aria-label="Check the numbers" className="grid grid-cols-2 gap-x-2 text-center text-label font-semibold text-primary sm:flex sm:justify-between">
+        <Link className="py-3" href="/finance/decisions">Family decisions</Link>
         <Link className="py-3" href="/finance/plan?view=scenarios">Try a purchase</Link>
         <Link className="py-3" href="/finance/plan?view=review">Review changes</Link>
         <Link className="py-3" href="/finance/insights">Daily Brief</Link>
@@ -298,7 +301,7 @@ export default function AskWolffClient() {
                 ? start.kind === 'day'
                   ? 'Fresh start for today: Mona no longer uses earlier chats. They stay under Show earlier.'
                   : 'Fresh start: Mona no longer uses earlier chats. They stay under Show earlier.'
-                : 'Mona checks your live month, the WEST plan, the baby plan, goals and budgets.'}
+                : 'Ask about this month’s spending, paying for WEST, education or retirement. Mona can use your saved family scenario.'}
             </p>
           </div>
         ) : (

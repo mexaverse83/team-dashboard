@@ -1,5 +1,6 @@
 import { addDaysKey, addMonthsKey, daysInMonth, isValidDateKey, mexicoCityToday } from '@/lib/dates'
 import { bbvaCycleFor } from '@/lib/payment-methods'
+import { decisionId, validOverrides, type Overrides } from '@/lib/family-decision'
 import { OWNERS } from '@/lib/owners'
 
 export interface Scenario {
@@ -16,6 +17,7 @@ export interface Scenario {
 }
 
 export type PlanEntry = { id: string; label: string; date: string } & (
+  | { kind: 'family-decision'; inputs: Overrides }
   | { kind: 'account'; balance: number; protected: number }
   | { kind: 'scenario'; inputs: Scenario }
   | { kind: 'review'; owner: string; done: boolean }
@@ -53,7 +55,10 @@ export function validScenario(s: Scenario) {
 }
 export function validEntry(e: PlanEntry) {
   if (!e || !text(e.id) || !text(e.label) || !validDay(e.date)) return false
+  if (e.id === decisionId && e.kind !== 'family-decision') return false
   switch (e.kind) {
+    case 'family-decision':
+      return e.id === decisionId && validOverrides(e.inputs)
     case 'account':
       return money(e.balance) && money(e.protected) && e.protected >= 0 && e.protected <= e.balance
     case 'scenario':

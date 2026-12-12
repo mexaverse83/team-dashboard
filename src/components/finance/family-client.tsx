@@ -228,6 +228,7 @@ export function FamilyClient() {
         <div>
           <h1 className="text-[1.75rem] font-semibold leading-[2.125rem] tracking-[-0.02em] text-fg">Family &amp; Baby</h1>
           <p className="mt-1 text-sm text-fg-secondary">Baby {fmtMonthYear(baby.due_month)}, the education fund, and protection</p>
+          <Link href="/finance/decisions" className="text-sm font-semibold text-primary">Plan education and retirement alongside WEST →</Link>
         </div>
 
         {/* ── Hero: the countdown and the envelope ── */}

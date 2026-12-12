@@ -17,6 +17,7 @@ import { accessSync, constants, readFileSync, writeFileSync, mkdtempSync, rmSync
 import { homedir, tmpdir } from 'node:os'
 import { join, dirname, delimiter } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { MONA_MODEL, monaArgs } from '../src/lib/codex-cli.mjs'
 import { buildInsightsPrompt, normalizeInsights, parseInsightsResponse } from '../src/lib/insights-prompt.mjs'
 
 // The shared CONTROLLABLE set (Node 22.18+/23.6+ strips the TS types natively).
@@ -57,16 +58,16 @@ const useProd = Boolean(API_KEY) && baseUrlArg === -1
 
 async function fetchSummary() {
   const url = `${useProd ? PROD_URL : BASE_URL}/api/finance/summary?months=3`
-  const res = await fetch(url, useProd ? { headers: { 'x-api-key': API_KEY } } : undefined)
+  const res = await fetch(url, { headers: useProd ? { 'x-api-key': API_KEY } : {}, signal: AbortSignal.timeout(20000), redirect: 'error' })
   if (!res.ok) throw new Error(`summary ${res.status}: ${(await res.text()).slice(0, 200)}`)
   return res.json()
 }
 
 // WEST readiness data is enrichment — generation proceeds without it.
-async function fetchWestProjection() {
+async function fetchOptional(path) {
   try {
-    const url = `${useProd ? PROD_URL : BASE_URL}/api/finance/investments/west-projection`
-    const res = await fetch(url, useProd ? { headers: { 'x-api-key': API_KEY } } : undefined)
+    const url = `${useProd ? PROD_URL : BASE_URL}/api/finance/${path}`
+    const res = await fetch(url, { headers: useProd ? { 'x-api-key': API_KEY } : {}, signal: AbortSignal.timeout(20000), redirect: 'error' })
     return res.ok ? await res.json() : null
   } catch {
     return null
@@ -141,9 +142,15 @@ async function main() {
     // 2. Fetch summary and build the MONA prompt
     console.log('Fetching finance summary ...')
     const data = await fetchSummary()
-    const west = await fetchWestProjection()
+    const [west, retirement, planner] = await Promise.all(['investments/west-projection', 'retirement', 'planner'].map(fetchOptional))
     console.log(west ? 'WEST projection included.' : 'WEST projection unavailable — continuing without it.')
-    const prompt = buildInsightsPrompt(data, west, { controllable: CONTROLLABLE ?? undefined, lang: env.FINANCE_LOCALE })
+    let prompt = buildInsightsPrompt(data, west, { controllable: CONTROLLABLE ?? undefined, lang: env.FINANCE_LOCALE })
+    if (west && retirement) {
+      // The scheduled brief can also run on older versions of Node without native TS.
+      const context = await import('../src/lib/mona-context.mjs').catch(() => null)
+      if (context) prompt += '\n\n' + context.familyContext(data, west, retirement, planner) +
+        '\nUse the family decision as a separate liquidity check in the WEST forecast. An aggregate WEST projection includes tentative funding. Never infer cash sufficiency from it. A simulation is not a signed loan or a transfer. Keep the required JSON output and category counts.'
+    }
     console.log(`Prompt built (${prompt.length.toLocaleString()} chars). Running codex exec ...`)
 
     // 3. Run through Codex CLI — billed to the ChatGPT subscription
@@ -154,14 +161,14 @@ async function main() {
       'Respond with ONLY the JSON array requested below — no markdown fences, no commentary.\n\n' + prompt
     const codex = resolveCodexBinary({ ...process.env, CODEX_BIN: env.CODEX_BIN || process.env.CODEX_BIN })
     if (!codex) throw new Error('codex binary not found: install it natively (~/.local/bin/codex) or set CODEX_BIN')
-    console.log(`Using ${codex}`)
+    console.log(`Using ${codex} with ${MONA_MODEL}`)
     const result = spawnSync(
       codex,
-      ['exec', '--skip-git-repo-check', '--ephemeral', '-s', 'read-only', '-C', workDir, '-o', outFile, '-'],
+      [...monaArgs, '-C', workDir, '-o', outFile, '-'],
       { input: instructions, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
     )
     if (result.status !== 0) {
-      throw new Error(`codex exec failed (exit ${result.status}): ${(result.stderr || result.stdout || '').slice(-800)}`)
+      throw new Error(`codex exec failed (exit ${result.status})`)
     }
 
     const text = readFileSync(outFile, 'utf8')
