@@ -1,3 +1,4 @@
+import { Apartment } from '@/components/finance/planner/apartment'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { FamilyDecision } from '@/components/finance/planner/family-decision'
@@ -67,5 +68,64 @@ describe('Family decisions', () => {
     render(<FamilyDecision />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t verify')
     expect(screen.queryByText('Save for both of us')).not.toBeInTheDocument()
+  })
+})
+
+describe('Apartment decisions', () => {
+  function mockPayoff() {
+    const writes: unknown[] = []
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      const key = url.split('?')[0].split('/').pop()
+      if (init.method === 'PUT' || init.method === 'POST') writes.push(JSON.parse(String(init.body)))
+      if (key === 'west-projection')
+        return Response.json({
+          ...responses[key],
+          monthly_projection: Array.from({ length: 13 }, (_, i) => ({ paid: 1200000 + i * 25000 })),
+        })
+      if (key === 'wolff-chat')
+        return Response.json(
+          init.method === 'POST'
+            ? { message: { id: 'q' } }
+            : {
+                messages: [
+                  { role: 'wolff', reply_to: 'other', content: 'Unrelated message' },
+                  { role: 'wolff', reply_to: 'q', content: 'Review the bank offer.' },
+                ],
+              },
+        )
+      return Response.json(responses[key as keyof typeof responses])
+    })
+    return writes
+  }
+  it('keeps edits local, then saves only this scenario and preserves the other plan entries', async () => {
+    const writes = mockPayoff()
+    render(<Apartment />)
+    expect(await screen.findByText('Plan to borrow', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText('$8,375,000')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Closing, notary and taxes'), { target: { value: '20000' } })
+    expect(writes).toHaveLength(0)
+    expect(screen.getByText('Ask Mona to review')).toBeDisabled()
+    fireEvent.click(screen.getByText('Save October plan'))
+    await waitFor(() =>
+      expect(writes).toEqual([
+        {
+          revision: 8,
+          entries: [
+            responses.planner.entries[0],
+            expect.objectContaining({ kind: 'west-payoff', verified: false, inputs: { closing: 20000 } }),
+          ],
+        },
+      ]),
+    )
+  })
+  it('requests a review only on click and shows the reply to that question', async () => {
+    const writes = mockPayoff()
+    render(<Apartment />)
+    const ask = await screen.findByText('Ask Mona to review')
+    expect(writes).toHaveLength(0)
+    fireEvent.click(ask)
+    expect(await screen.findByText('Review the bank offer.')).toBeInTheDocument()
+    expect(screen.queryByText('Unrelated message')).toBeNull()
+    expect(writes).toEqual([{ asked_by: 'west-payoff-2027-10', content: expect.stringContaining('October 2027') }])
   })
 })

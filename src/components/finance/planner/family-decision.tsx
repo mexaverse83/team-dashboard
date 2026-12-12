@@ -110,7 +110,11 @@ export function FamilyDecision() {
   const base = summary.data && west.data && retirement.data && householdBase(summary.data, west.data, retirement.data)
   return (
     <Page className="max-w-5xl gap-4">
-      <PageHeader title="Family decisions" description="WEST apartment · Education · Retirement · MXN" />
+      <PageHeader title="Family decisions" description="Education · Retirement · Alternative delivery scenario · MXN" />
+      <Link href="/finance/apartment" className="rounded-xl border border-border bg-surface p-4 text-sm">
+        <strong className="text-primary">Open the October 2027 WEST payoff →</strong>
+        <span className="mt-1 block text-fg-secondary">This page compares waiting until delivery. Your October plan uses the same household budget with an earlier cutoff.</span>
+      </Link>
       {queries.some((q) => q.error) ? (
         <Card role="alert">
           Couldn’t verify your household data.{' '}

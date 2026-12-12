@@ -142,14 +142,14 @@ async function main() {
     // 2. Fetch summary and build the MONA prompt
     console.log('Fetching finance summary ...')
     const data = await fetchSummary()
-    const [west, retirement, planner] = await Promise.all(['investments/west-projection', 'retirement', 'planner'].map(fetchOptional))
+    const [west, retirement, planner, wealth, rates] = await Promise.all(['investments/west-projection', 'retirement', 'planner', 'net-worth?days=210', 'mortgage-rates'].map(fetchOptional))
     console.log(west ? 'WEST projection included.' : 'WEST projection unavailable — continuing without it.')
     let prompt = buildInsightsPrompt(data, west, { controllable: CONTROLLABLE ?? undefined, lang: env.FINANCE_LOCALE })
     if (west && retirement) {
       // The scheduled brief can also run on older versions of Node without native TS.
       const context = await import('../src/lib/mona-context.mjs').catch(() => null)
-      if (context) prompt += '\n\n' + context.familyContext(data, west, retirement, planner) +
-        '\nUse the family decision as a separate liquidity check in the WEST forecast. An aggregate WEST projection includes tentative funding. Never infer cash sufficiency from it. A simulation is not a signed loan or a transfer. Keep the required JSON output and category counts.'
+      if (context) prompt += '\n\n' + context.familyContext(data, west, retirement, planner, wealth, rates) +
+        '\nWEST OCTOBER PAYOFF is the primary decision for full payment in October 2027. Distinguish later handover from payment. Use its verdict and disclose any changes to retirement or furnishings, never treat a projection as a verified quote. If missing, state that and do not estimate a loan from delivery assets. An aggregate WEST projection includes tentative funding. Never infer cash sufficiency from it. A simulation is not a signed loan or a transfer. Keep the required JSON output and category counts.'
     }
     console.log(`Prompt built (${prompt.length.toLocaleString()} chars). Running codex exec ...`)
 

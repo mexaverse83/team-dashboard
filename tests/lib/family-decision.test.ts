@@ -1,3 +1,4 @@
+import { payoffId, westPayoff, validPayoff, payoffMarket, type PayoffInputs } from '@/lib/west-payoff'
 import { describe, expect, it } from 'vitest'
 import {
   compareFamily,
@@ -142,5 +143,149 @@ describe('WEST and family planning', () => {
     expect(text).toContain('"reserved":35000')
     expect(text).toContain('"result":' + JSON.stringify(compareFamily(base, { ...v, insurance: 3456 })))
     expect(text).not.toContain('SECRET')
+  })
+})
+
+describe('WEST October payoff', () => {
+  const day = '2027-10-08'
+  const october = { ...base, asOf: day, months: 2, payments: [50000, 50000] }
+  const confirmed = (changes: PayoffInputs = {}) => ({
+    date: day,
+    verified: true,
+    inputs: {
+      liquid: 6300000,
+      payoff: 8000000,
+      closing: 120000,
+      retirementBudget: 5000,
+      furniture: 0,
+      rate: 10,
+      fee: 1,
+      cat: 12,
+      insurance: 1000,
+      term: 20,
+      maxLoan: 3500000,
+      ...changes,
+    },
+  })
+  it('projects through September only without moving the contractual delivery date', () => {
+    const q = westPayoff(base, { otherAtDelivery: 2400000, discount: 450000, loan: 1300000, liquid: 9000000, rate: 0 })!
+    expect(q).toMatchObject({
+      phase: 'planning',
+      delivery: '2027-12-11',
+      due: 8375000,
+      scheduled: 225000,
+      fullMonths: 9,
+      verdict: 'borrow',
+    })
+    expect(q.values).toMatchObject({ otherAtDelivery: 0, liquid: 5800000, rate: 11.29, loan: 0 })
+    expect(q.plan!.saved).toBe(q.plan!.monthlyBeforeLoan * 9 + 4 * q.plan!.school)
+    expect(q.plan!.choice!.stressLeft).toBeGreaterThanOrEqual(q.plan!.buffer)
+    expect(q.plan!.choice!.loan + q.plan!.cashTowardPrice).toBe(q.due)
+    expect(q.adjusted).toBe(true)
+    expect(q.plan!.retirement).toBeLessThan(q.plannedRetirement!)
+    expect(westPayoff({ ...base, payments: [1000] })).toBeNull()
+  })
+  it('honors explicit family priorities and does not force a loan', () => {
+    const q = westPayoff(base, { furniture: 900000, retirementBudget: 51000 })!
+    expect(q).toMatchObject({ verdict: 'wait', adjusted: false, plan: { retirement: 51000, furniture: 900000 } })
+    expect(westPayoff({ ...base, asOf: '2027-11-01' })).toEqual({ phase: 'past' })
+  })
+  it('requires current confirmation and uses no forecast money in October', () => {
+    const q = westPayoff(october, {}, confirmed())!
+    expect(q).toMatchObject({
+      phase: 'decision',
+      verdict: 'borrow',
+      fullMonths: 0,
+      scheduled: 0,
+      due: 8000000,
+      plan: { saved: 0, choice: { years: 20 } },
+    })
+    expect(westPayoff(october, {}, { ...confirmed(), date: '2027-10-07' })!.verdict).toBe('wait')
+    expect(westPayoff(october, {}, { ...confirmed(), verified: false })!.verdict).toBe('wait')
+    for (const field of [
+      'payoff',
+      'liquid',
+      'closing',
+      'rate',
+      'insurance',
+      'fee',
+      'cat',
+      'term',
+      'maxLoan',
+    ] as const) {
+      const saved = confirmed()
+      delete saved.inputs[field]
+      expect(westPayoff(october, {}, saved)!.verdict).toBe('wait')
+    }
+  })
+  it('respects the actual offer and recommends no debt when confirmed cash covers all needs', () => {
+    expect(westPayoff(october, {}, confirmed({ maxLoan: 20000 }))!.verdict).toBe('wait')
+    expect(westPayoff(october, {}, confirmed({ term: 5 }))!.verdict).toBe('wait')
+    const cash = {
+      date: day,
+      verified: true,
+      inputs: { payoff: 8000000, liquid: 12000000, closing: 150000, retirementBudget: 10000 },
+    }
+    expect(westPayoff(october, {}, cash)).toMatchObject({ verdict: 'cash', missing: [], plan: { choice: undefined } })
+    expect(
+      westPayoff(october, {}, confirmed({ liquid: 7500000, separateReserve: 600000 }))!.plan!.choice!.loan,
+    ).toBeLessThan(westPayoff(october, {}, confirmed({ liquid: 7500000 }))!.plan!.choice!.loan)
+  })
+  it('validates saved payoff records and gives Mona the same primary decision', () => {
+    const entry = { ...confirmed(), kind: 'west-payoff' as const, id: payoffId, label: 'WEST' }
+    expect(validEntry(entry)).toBe(true)
+    expect(validEntry({ ...entry, id: 'anything' })).toBe(false)
+    for (const invalid of [
+      { payoff: 0 },
+      { liquid: -20 },
+      { rate: NaN },
+      { term: 3 },
+      { cat: null },
+      { foo: 1 },
+      { maxLoan: 0 },
+    ]) {
+      expect(validPayoff(invalid)).toBe(false)
+    }
+    const context = buildMonaFinancialContext({ summary, west, retirement, planner: { entries: [entry] } })
+    expect(context).toContain('WEST OCTOBER PAYOFF')
+    expect(context).toContain(JSON.stringify(westPayoff(base, {}, entry, payoffMarket(west))).slice(0, -1))
+    expect(buildMonaFinancialContext({ summary, west, retirement })).toContain('Do not size an October loan')
+  })
+})
+
+describe('Monthly investment and mortgage updates', () => {
+  const market = payoffMarket(
+    { ...west, assumptions: { ...west.assumptions, investment_return: 0.09, investment_return_basis: 'gbm-net' } },
+    {
+      snapshots: [
+        { snapshot_date: '2026-11-01', net_worth: 3000000, fixed_income_amount: 2400000 },
+        { snapshot_date: '2026-11-30', net_worth: 4000000, fixed_income_amount: 2700000 },
+        { snapshot_date: '2026-12-11', net_worth: 4200000, fixed_income_amount: 2800000 },
+        { snapshot_date: '2026-12-18', net_worth: 8000000, fixed_income_amount: 5600000 },
+      ],
+    },
+    { month: '2026-11', rate: 10.6, cat: 13, lowCatRate: 9, lowCat: 10, source: 'CF303' },
+  )
+  it('uses the latest balance each month, separates future yield and never treats all wealth as cash', () => {
+    const q = westPayoff(base, {}, undefined, market)!
+    expect(market.history.map((o) => o.day)).toEqual(['2026-11-30', '2026-12-11'])
+    expect(q.wealthDelta).toBe(200000)
+    expect(q.values!.liquid).toBe(5800000)
+    expect(q.growthScenario!.loan!).toBeLessThan(q.plan!.choice!.loan)
+    expect(q.values!.rate).toBe(10.6)
+    expect(q.examples!.map((row) => row.rate)).toEqual([8, 9, 10.6])
+    expect(q.examples![0].payment).toBeLessThan(q.examples![1].payment)
+    expect(q.loanShare).toBe(q.plan!.choice!.loan / 4200000)
+    const richer = { ...base, defaults: { ...v, liquid: 6800000 } }
+    expect(westPayoff(richer, {}, undefined, market)!.plan!.choice!.loan).toBeLessThan(q.plan!.choice!.loan)
+    expect(westPayoff({ ...base, defaults: { ...v, liquid: 12000000 } }, {}, undefined, market)!.verdict).toBe('cash')
+  })
+  it('lets the written rate override the market this month and reverts to live figures next month', () => {
+    const saved = { inputs: { rate: 8.75, liquid: 5900000, retirementBudget: 6000 }, date: base.asOf, verified: false }
+    const q = westPayoff(base, {}, saved, market)!
+    expect(q.values).toMatchObject({ rate: 8.75, liquid: 5900000 })
+    const next = westPayoff({ ...base, asOf: '2027-01-14' }, {}, saved, market)!
+    expect(next.fullMonths).toBe(8)
+    expect(next.values).toMatchObject({ rate: 10.6, liquid: 5800000, retirementBudget: 6000 })
   })
 })

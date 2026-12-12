@@ -176,7 +176,7 @@ export function paymentFactor(rate: number, years: number) {
   return i === 0 ? 1 / (years * 12) : i / -Math.expm1(-years * 12 * Math.log1p(i))
 }
 
-function simulate(base: HouseholdBase, v: DecisionInputs) {
+export function simulateFamily(base: HouseholdBase, v: DecisionInputs) {
   if (!validOverrides(v) || v.discount > base.dueNow || v.loan > base.due || v.essentials > v.spending) return null
   const school = monthlySaving(v.schoolTarget, v.schoolBalance, v.schoolMonths, v.schoolReturn)
   const retirementTarget = v.retirementSpend * 12 * v.drawYears
@@ -294,7 +294,7 @@ function simulate(base: HouseholdBase, v: DecisionInputs) {
 // Highest retirement transfer that still funds tuition and passes both cash
 // tests. Lower contributions increase closing cash AND monthly debt capacity.
 export function compareFamily(base: HouseholdBase, v: DecisionInputs) {
-  const plan = simulate(base, v)
+  const plan = simulateFamily(base, v)
   if (!plan) return null
   const fits = (p: typeof plan) => p?.path === 'cash' || p?.path === 'mortgage'
   let low = 0
@@ -302,7 +302,7 @@ export function compareFamily(base: HouseholdBase, v: DecisionInputs) {
   let alternative = null
   while (low <= high && !fits(plan)) {
     const mid = Math.floor((low + high) / 2)
-    const trial = simulate(base, { ...v, retirementBudget: mid })
+    const trial = simulateFamily(base, { ...v, retirementBudget: mid })
     if (trial && fits(trial)) {
       alternative = {
         retirement: mid,
@@ -324,7 +324,7 @@ export function stagedFamily(base: HouseholdBase, v: DecisionInputs) {
   if (!result) return null
   const retirementBudget = result.alternative?.retirement ?? result.retirement
   const inputs = { ...v, furniture: 0, retirementBudget }
-  const plan = simulate(base, inputs)
+  const plan = simulateFamily(base, inputs)
   if (!plan || !['mortgage', 'cash'].includes(plan.path)) return null
   return {
     retirementBudget,

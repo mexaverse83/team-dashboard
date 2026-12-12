@@ -45,7 +45,7 @@ interface ChatMessage {
 
 const SUGGESTIONS = [
   'What is our one financial move today?',
-  'How should we pay for WEST?',
+  'How much should we borrow for WEST in October 2027, if anything?',
   'How much can we invest for education and retirement?',
   'Can we afford dinner out this weekend?',
   'How are we doing vs the WEST plan?',

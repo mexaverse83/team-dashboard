@@ -53,7 +53,7 @@ export function MonthProjectionCard({ projection, westPlan, monthLabel }: Projec
     <Card padding="none" className="spend-hero flex flex-col overflow-hidden" aria-labelledby="month-hero-title">
       <div className="flex-1 p-4 sm:p-5">
         <h2 id="month-hero-title" className="flex items-center gap-2 font-semibold text-fg">
-          <Link href="/finance/investments?tab=Real%20Estate" className="inline-flex min-h-11 items-center gap-2 -my-2 hover:text-primary">
+          <Link href="/finance/apartment" className="inline-flex min-h-11 items-center gap-2 -my-2 hover:text-primary">
             <House className="size-5 text-primary" aria-hidden="true" />WEST apartment · {monthLabel}
             <ArrowUpRight className="size-4 text-fg-secondary" aria-hidden="true" />
           </Link>
@@ -84,8 +84,9 @@ export function MonthProjectionCard({ projection, westPlan, monthLabel }: Projec
         ) : <p className="mt-4 text-sm text-fg-secondary">This month’s savings forecast is unavailable.</p>}
         {westPlan === undefined ? <div aria-label="Loading WEST plan" className="mt-3 h-3 w-2/3 animate-pulse rounded bg-surface-3" />
           : !westPlan && <p className="mt-3 text-sm text-fg-secondary">Apartment target unavailable.</p>}
-        <div className="mt-4">
-          <Button asChild className="h-11 w-full sm:w-auto">
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <Button asChild className="h-11 w-full sm:w-auto"><Link href="/finance/apartment">October 2027 payoff <ArrowUpRight className="size-4" aria-hidden /></Link></Button>
+          <Button asChild variant="secondary" className="h-11 w-full sm:w-auto">
             <Link href={`/finance/ask?prompt=${encodeURIComponent(apartmentPrompt)}`}>
               <Sparkles className="size-4" aria-hidden="true" />Ask Mona what to change
             </Link>

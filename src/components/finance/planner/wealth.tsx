@@ -149,7 +149,7 @@ export function Wealth() {
             <div className="mt-5 flex flex-wrap gap-4 text-sm text-primary">
               <Link href="/finance/reports#investments">History →</Link>
               <Link href="/finance/installments">MSI →</Link>
-              <Link href="/finance/investments?tab=Real%20Estate">WEST →</Link>
+              <Link href="/finance/apartment">October payoff →</Link>
             </div>
           </Card>
           <Card>

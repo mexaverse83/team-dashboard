@@ -1,3 +1,4 @@
+import { payoffId, payoffMarket, westPayoff } from './west-payoff.ts'
 import {
   benchmark,
   compareFamily,
@@ -8,7 +9,7 @@ import {
   validOverrides,
 } from './family-decision.ts'
 
-export function familyContext(summary, west, retirement, planner) {
+export function familyContext(summary, west, retirement, planner, wealth, rates) {
   const rows = retirement?.records
   const accounts = planner?.entries?.filter((e) => e.kind === 'account')
   const parts = ['MEXICO REFERENCE (dated, never a personal quote): ' + JSON.stringify({ benchmark, mexicoSources })]
@@ -28,12 +29,22 @@ export function familyContext(summary, west, retirement, planner) {
   else parts.push('No separately confirmed account cash available.')
   const base = summary && west && rows && householdBase(summary, west, retirement)
   const saved = planner?.entries?.find((e) => e.kind === 'family-decision' && e.id === decisionId)
+  const record = planner?.entries?.find((e) => e.kind === 'west-payoff' && e.id === payoffId)
+  const october = base && planner?.entries && westPayoff(base, saved?.inputs, record, payoffMarket(west, wealth, rates))
+  parts.push(
+    'WEST OCTOBER PAYOFF (primary decision, amounts in MXN): ' +
+      (west && west.target > 0 && west.current_status?.amount_paid >= west.target
+        ? 'Recorded purchase price paid. Verify settlement before any further borrowing.'
+        : october
+          ? JSON.stringify({ ...october, savedDate: record?.date })
+          : 'Unavailable. Do not size an October loan from the later delivery projection. Check the planner and payment schedule.'),
+  )
   if (base && (!saved || validOverrides(saved.inputs))) {
     const inputs = { ...base.defaults, ...saved?.inputs }
     const result = compareFamily(base, inputs)
     if (result) {
       parts.push(
-        'FAMILY DECISION (MXN, projections only): ' +
+        'FAMILY DECISION (later delivery comparison, MXN, projections only): ' +
           JSON.stringify({
             base,
             savedDate: saved?.date,
@@ -58,14 +69,14 @@ export function familyContext(summary, west, retirement, planner) {
 }
 
 /**
- * @param {{summary?: unknown, widget?: unknown, insights?: unknown, west?: unknown, savings?: unknown, retirement?: unknown, planner?: unknown}} data
+ * @param {{summary?: unknown, widget?: unknown, insights?: unknown, west?: unknown, savings?: unknown, retirement?: unknown, planner?: unknown, wealth?: unknown, rates?: unknown}} data
  */
 export function buildMonaFinancialContext(
-  { summary, widget, insights, west, savings, retirement, planner } = {},
+  { summary, widget, insights, west, savings, retirement, planner, wealth, rates } = {},
   now = new Date(),
 ) {
   const parts = ['DATA FETCHED AT: ' + now.toISOString()]
-  parts.push(familyContext(summary, west, retirement, planner))
+  parts.push(familyContext(summary, west, retirement, planner, wealth, rates))
   if (summary)
     parts.push(
       'HOUSEHOLD PLAN: ' +
