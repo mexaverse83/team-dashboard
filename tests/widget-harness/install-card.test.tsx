@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WidgetInstallCard } from '@/components/finance/widget-install-card'
 
@@ -12,19 +12,19 @@ describe('WidgetInstallCard', () => {
     expect(screen.queryByRole('link', { name: /download finance\.js/i })).not.toBeInTheDocument()
   })
 
-  it('downloads the loader for the chosen phone', () => {
+  it('downloads the loader for the chosen phone', async () => {
     render(<WidgetInstallCard />)
     const link = screen.getByRole('link', { name: /download finance\.js/i })
     expect(link).toHaveAttribute('href', '/api/finance/widget-script?slot=0')
     expect(link).toHaveAttribute('download', 'Finance.js')
-    fireEvent.click(screen.getByRole('radio', { name: 'Laura' }))
+    await act(async () => { fireEvent.click(screen.getByRole('radio', { name: 'Laura' })) })
     expect(link).toHaveAttribute('href', '/api/finance/widget-script?slot=1')
   })
 
   it('explains the install steps and parameters', () => {
     render(<WidgetInstallCard />)
     expect(screen.getByText(/App Store/)).toBeInTheDocument()
-    for (const p of ['coach', 'goals', 'spend', 'quickadd', 'lang=es']) expect(screen.getByText(p)).toBeInTheDocument()
+    for (const p of ['coach', 'goals', 'spend', 'quickadd', 'detail', 'lang=es']) expect(screen.getByText(p)).toBeInTheDocument()
     // One preview per theme (CSS shows the one matching data-theme); both say they are examples.
     const imgs = screen.getAllByRole('img')
     expect(imgs).toHaveLength(2)

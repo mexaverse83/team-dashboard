@@ -1,16 +1,13 @@
 /* global Color, Font, Point, Size, Rect, Path, DrawContext, ListWidget, Request, DateFormatter, FileManager, Device, config, args, Script, API_URL, API_KEY, APP_URL, WIDGET_TOKEN */
-// Mona phone widget v3, a daily coach (Scriptable). Served raw by
+// Mona phone widget v4, a daily coach (Scriptable). Served raw by
 // /api/finance/widget-code and run by the Finance.js loader inside an async
 // function, with API_URL, APP_URL and WIDGET_TOKEN (or the legacy API_KEY) in scope.
 // v1 loaders only accept code containing the word smartScreen; keep it here.
 //
-// Rules: goal first, day by day. Every family leads with one number: what
-// today can still take while the month's goal (WEST) stays on target
-// (payload.today, defined in src/lib/widget/today.ts). A blown everyday budget
-// is a calm nudge when the goal is safe; a goal at risk gets today's recovery
-// step ("No-spend day"), never a lone red number. Good days are celebrated
-// (streak, yesterday). Status = colour + word, text >= 11pt, light/dark via
-// Color.dynamic, lock-screen families white only, links stay inside /finance.
+// Daily is the default. "detail" keeps the full dashboard available.
+// Daily amounts come from the server's WEST plan, with a labelled everyday
+// budget fallback. Cached dates, older payloads, and lock-screen details
+// stay readable without presenting historical balances as today's allowance.
 
 /**
  * @typedef {Object} TodayPlan  payload.today; derived on the device for older payloads
@@ -154,11 +151,11 @@ const STR = {
 // ── Colour tokens ──
 const dyn = (l, d, la, da) => Color.dynamic(new Color(l, la == null ? 1 : la), new Color(d, da == null ? 1 : da))
 const C = {
-  bg: dyn('#FFFFFF', '#16181D'),
-  text: dyn('#0F172A', '#F3F4F6'),
-  sub: dyn('#475569', '#A3AAB5'),
+  bg: dyn('#FFFFFF', '#1C1C1E'),
+  text: dyn('#111114', '#FFFFFF'),
+  sub: dyn('#62626A', '#B6B6BC'),
   faint: dyn('#64748B', '#8A929E'),
-  good: dyn('#047857', '#34D399'),
+  good: dyn('#008568', '#38D9B0'),
   warn: dyn('#B45309', '#FBBF24'),
   accent: dyn('#1D4ED8', '#7AB0FF'),
   card: dyn('#F1F5F9', '#20232A'),
@@ -363,7 +360,7 @@ function ringImage(size, frac, fill, track, lw, big, small) {
   const r = (S - L) / 2, c = S / 2, start = -Math.PI / 2
   const f = Math.min(1, Math.max(0, frac))
   arc(ctx, c, c, r, 0, Math.PI * 2, track, L)
-  if (f > 0.005) arc(ctx, c, c, r, start, start + Math.PI * 2 * Math.min(f, 0.999), fill, L)
+  if (f > 0.005) arc(ctx, c, c, r, start, start + Math.PI * 2 * f, fill, L)
   ctx.setTextAlignedCenter()
   ctx.setTextColor(WHITE)
   const bigSize = Math.max(13, Math.round(size * 0.25 * Math.min(1, 3.6 / Math.max(3.6, big.length)))) * 3
@@ -681,6 +678,342 @@ async function loadData() {
   } catch (e) {
     const cache = readCache()
     return cache ? { data: cache } : { error: 'offline' }
+  }
+}
+
+// Daily view. The ring belongs to today's discretionary allowance only. The
+// apartment row compares estimated month-end savings with the WEST plan.
+const ES = LANG === 'es'
+const DAILY = ES ? {
+  limit: 'Límite de hoy', over: 'Exceso de hoy', spent: v => v + ' gastados hoy',
+  after: 'Tras pagos y ahorro', budget: 'Presupuesto diario', hold: 'Solo lo esencial',
+  tomorrow: v => 'Mañana, hasta ' + v, pause: 'Sin margen para extras',
+  forecast: m => 'WEST · previsión ' + m, chart: 'Gastos diarios',
+  review: 'Ver movimientos', even: 'En la meta', overBudget: c => c + ' supera el presupuesto',
+} : {
+  limit: 'Today’s limit', over: 'Over today', spent: v => v + ' spent today',
+  after: 'After bills and savings', budget: 'Everyday budget', hold: 'Essentials only',
+  tomorrow: v => 'Tomorrow’s limit ' + v, pause: 'No room for extras',
+  forecast: m => 'WEST · ' + m + ' forecast', chart: 'Daily spending',
+  review: 'View transactions', even: 'On target', overBudget: c => c + ' is over budget',
+}
+
+// Use exactly the same signed allowance, posted spending and recovery states
+// as the server. Never promote tomorrow's money to today's headline.
+function dailyReadout(p) {
+  const spent = DAILY.spent(moneyFit(p.spent || 0))
+  if (p.state === 'risk' || budgetSpent(p) || (!(p.allowance > 0) && p.left >= 0)) {
+    return { title: STR.today, value: DAILY.hold, note: p.spent > 0 ? spent : DAILY.pause, word: true, caution: true }
+  }
+  if (p.left < 0) {
+    return { title: DAILY.over, value: moneyFit(-p.left), note: p.tomorrow > 0 ? DAILY.tomorrow(moneyFit(p.tomorrow)) : DAILY.hold, caution: true }
+  }
+  if (p.left === 0) return { title: STR.today, value: STR.doneToday, note: spent, word: true, caution: true }
+  const note = p.basis === 'budget' ? DAILY.budget
+    : p.spent > 0 ? STR.ofSpent(moneyFit(p.spent), moneyFit(p.allowance)) : DAILY.after
+  return { title: p.spent > 0 ? STR.leftToday : DAILY.limit, value: moneyFit(p.left), note, caution: p.state === 'tight' }
+}
+
+function outlook(p, d, compact) {
+  const g = p.goal
+  const fmt = compact ? moneyShort : moneyFit
+  if (g && !g.neutral && Number.isFinite(g.buffer)) {
+    // A late purchase can put even a formerly positive forecast underwater.
+    const gap = p.state === 'risk' && Number.isFinite(p.pool) ? Math.min(g.buffer, p.pool - (p.spent || 0)) : g.buffer
+    return {
+      label: DAILY.forecast(goalMonth(p, d)),
+      value: gap < 0 ? STR.short(fmt(-gap)) : gap > 0 ? STR.ahead(fmt(gap)) : DAILY.even,
+      color: gap < 0 ? C.warn : C.good, url: URLS.west, home: true,
+    }
+  }
+  // Older payloads have no reliable comparison against the monthly plan.
+  const ms = monthSpentOf(d)
+  if (ms) return { label: ms.label, value: fmt(ms.spent), color: C.text, url: URLS.transactions }
+  return { label: STR.today, value: DAILY.review, color: C.accent, url: URLS.transactions }
+}
+
+// A single filled outline avoids double painting the ends of the translucent track.
+function dialTrack(ctx, c, r, start, sweep, width) {
+  const path = new Path()
+  function curve(cx, cy, radius, angle, length, steps, move) {
+    for (let i = 0; i <= steps; i++) {
+      const a = angle + length * i / steps
+      const pt = new Point(cx + radius * Math.cos(a), cy + radius * Math.sin(a))
+      if (!i && move) path.move(pt)
+      else path.addLine(pt)
+    }
+  }
+  const end = start + sweep, half = width / 2
+  curve(c, c, r + half, start, sweep, 100, true)
+  curve(c + r * Math.cos(end), c + r * Math.sin(end), half, end, Math.PI, 16)
+  curve(c, c, r - half, end, -sweep, 100)
+  curve(c + r * Math.cos(start), c + r * Math.sin(start), half, start + Math.PI, Math.PI, 16)
+  path.closeSubpath()
+  ctx.addPath(path)
+  ctx.setFillColor(TRACK)
+  ctx.fillPath()
+}
+
+// An open dial, sweeping clockwise. The 3x raster contains only geometry,
+// so iOS still draws all Home Screen text with the system's own fonts.
+function dialImage(size, fraction, caution, add) {
+  const ctx = canvas(size, size)
+  const c = size * 1.5
+  const width = c * (add ? 0.195 : 0.245)
+  const r = c - width / 2 - 1
+  const start = Math.PI * 0.73, sweep = Math.PI * 1.54
+  const end = start + sweep * Math.max(0, Math.min(1, fraction))
+  const palette = caution ? [[240, 109, 41], [255, 181, 41]] : [[0, 118, 245], [17, 201, 163]]
+  const ink = f => new Color('#' + palette[0].map((a, i) => Math.round(a + f * (palette[1][i] - a)).toString(16).padStart(2, '0')).join(''))
+  dialTrack(ctx, c, r, start, sweep, width)
+  if (end > start) {
+    const steps = Math.ceil(48 * fraction)
+    for (let i = 0; i < steps; i++) {
+      const theta = start + (end - start) * i / steps
+      arc(ctx, c, c, r, theta, start + (end - start) * (i + 1) / steps, ink((i + 1) / 48), width)
+    }
+  }
+  if (add) {
+    // Inner graduations mark quarters. The plus is the quick-entry tap target.
+    for (let i = 0; i <= 20; i++) {
+      const a = start + sweep * i / 20
+      const tick = new Path()
+      const at = dist => new Point(c + Math.cos(a) * dist, c + Math.sin(a) * dist)
+      tick.move(at(c * 0.72))
+      tick.addLine(at(c * (i % 5 === 0 ? 0.57 : 0.65)))
+      ctx.addPath(tick)
+      ctx.setStrokeColor(i % 5 === 0 ? TICK : MISS)
+      ctx.setLineWidth(c * (i % 5 === 0 ? 0.043 : 0.028))
+      ctx.strokePath()
+    }
+    const plus = ink(0.1)
+    ctx.setFillColor(new Color(caution ? '#FF9F0A' : '#008AFF', 0.13))
+    ctx.fillEllipse(new Rect(c * 0.55, c * 0.55, c * 0.9, c * 0.9))
+    const t = c * 0.076, l = c * 0.46
+    pill(ctx, c - l / 2, c - t / 2, l, t, plus)
+    const v = new Path()
+    v.addRoundedRect(new Rect(c - t / 2, c - l / 2, t, l), t / 2, t / 2)
+    ctx.addPath(v)
+    ctx.setFillColor(plus)
+    ctx.fillPath()
+  }
+  return ctx.getImage()
+}
+
+function addDial(stack, p, size, caution, add) {
+  const fraction = p.left > 0 ? roomGauge(p) : 0
+  const dial = stack.addImage(dialImage(size, fraction, caution, add))
+  dial.imageSize = new Size(size, size)
+}
+
+function house(stack) {
+  const ctx = canvas(16, 16)
+  const path = new Path()
+  path.move(new Point(3, 23))
+  for (const [x, y] of [[24, 5], [45, 23], [40, 23], [40, 42], [29, 42], [29, 29], [19, 29], [19, 42], [8, 42], [8, 23]]) {
+    path.addLine(new Point(x, y))
+  }
+  path.closeSubpath()
+  ctx.addPath(path)
+  ctx.setFillColor(new Color('#80838A'))
+  ctx.fillPath()
+  const icon = stack.addImage(ctx.getImage())
+  icon.imageSize = new Size(16, 16)
+  stack.addSpacer(6)
+}
+
+function divider(w, width) {
+  const line = w.addStack()
+  line.size = new Size(width, 0.5)
+  line.backgroundColor = dyn('#3C3C43', '#C5C5CF', 0.18, 0.23)
+}
+
+function forecastRow(w, p, d, compact) {
+  const o = outlook(p, d, compact)
+  const row = w.addStack()
+  row.centerAlignContent()
+  row.url = o.url
+  if (o.home) house(row)
+  txt(row, o.label, compact ? 12 : 14, C.sub, 'medium')
+  row.addSpacer()
+  txt(row, o.value, compact ? 13 : 15, o.color, 'semibold', { msf: 0.75 })
+}
+
+function cacheStamp(w, d) {
+  if (d.__stale) txt(w, '⚠︎ ' + STR.asOf(stampTime(d.updated_at)), 11, C.warn, 'semibold')
+}
+
+function dailySmall(w, d, m, p) {
+  const a = dailyReadout(p), compact = m.small < 155
+  w.url = hasParam('quickadd') ? URLS.quickAdd : URLS.home
+  const head = w.addStack()
+  head.centerAlignContent()
+  txt(head, a.title, compact ? 13 : 14, a.caution ? C.warn : C.sub, 'semibold')
+  head.addSpacer()
+  addDial(head, p, compact ? 21 : 25, a.caution, false)
+  w.addSpacer(2)
+  txt(w, a.value, a.word ? 19 : compact ? 29 : 33, C.text, 'hero', { msf: 0.62 })
+  if (d.__stale) cacheStamp(w, d)
+  else {
+    const note = p.left < 0 && p.tomorrow > 0 && !a.word
+      ? STR.tomorrowDay + ' ' + moneyFit(p.tomorrow)
+      : p.left >= 0 && p.spent > 0 && p.basis === 'goal' ? DAILY.spent(moneyShort(p.spent)) : a.note
+    txt(w, note, 12, C.sub, 'medium', { msf: 0.8 })
+  }
+  w.addSpacer()
+  const o = outlook(p, d, true)
+  txt(w, o.label, 11, C.sub, 'medium')
+  txt(w, o.value, 15, o.color, 'semibold')
+}
+
+function dailyTop(w, p, d, m, large) {
+  const a = dailyReadout(p), compact = m.height < 155
+  const size = large ? (compact ? 80 : 94) : compact ? 78 : 90
+  const row = w.addStack()
+  row.centerAlignContent()
+  const text = row.addStack()
+  text.layoutVertically()
+  text.url = URLS.transactions
+  text.size = new Size(m.mediumW - 32 - size - 8, 0)
+  txt(text, a.title, compact ? 14 : 16, a.caution ? C.warn : C.sub, 'semibold')
+  text.addSpacer(2)
+  txt(text, a.value, a.word ? 25 : large ? 41 : compact ? 33 : 38, C.text, 'hero', { msf: 0.6 })
+  text.addSpacer(1)
+  if (d.__stale) cacheStamp(text, d)
+  else txt(text, a.note, compact ? 13 : 14, C.sub, 'medium', { msf: 0.8 })
+  row.addSpacer()
+  const button = row.addStack()
+  button.url = URLS.quickAdd
+  addDial(button, p, size, a.caution, true)
+}
+
+// Actual flexible spending by day. Each orange cap represents just the excess
+// above that day's plan. Zero days retain a hairline baseline.
+function dailyChart(w, p, width, compact) {
+  const week = (p.week || []).slice(-7)
+  if (week.length < 4) return false
+  const chart = w.addStack()
+  chart.layoutVertically()
+  chart.url = URLS.budgets
+  const head = chart.addStack()
+  head.centerAlignContent()
+  txt(head, DAILY.chart, 14, C.text, 'semibold')
+  head.addSpacer()
+  const finished = week.filter(x => !x.today && x.ok != null)
+  if (finished.length) txt(head, STR.onPlanOf(finished.filter(x => x.ok).length, finished.length), 12, C.sub, 'medium')
+  chart.addSpacer(8)
+  const h = compact ? 34 : 46, step = Math.floor(width / week.length)
+  const peak = Math.max(1, ...week.map(x => x.spent))
+  const row = chart.addStack()
+  for (const day of week) {
+    const col = row.addStack()
+    col.layoutVertically()
+    col.size = new Size(step, 0)
+    const ctx = canvas(step, h)
+    const barW = 3 * Math.min(23, Math.floor(step * 0.57))
+    const x = (3 * step - barW) / 2
+    const barH = Math.max(6, day.spent / peak * h * 3)
+    const y = h * 3 - barH
+    const shape = new Path()
+    const radius = Math.min(12, barH / 2)
+    shape.addRoundedRect(new Rect(x, y, barW, barH), radius, radius)
+    ctx.addPath(shape)
+    ctx.setFillColor(day.spent > 0 ? (day.today ? FILL.accent : FILL.good) : TRACK)
+    ctx.fillPath()
+    if (day.spent > day.room) {
+      const excess = Math.max(3, (day.spent - day.room) / day.spent * barH)
+      const cap = new Path()
+      cap.addRoundedRect(new Rect(x, y, barW, excess), Math.min(12, excess / 2), Math.min(12, excess / 2))
+      ctx.addPath(cap)
+      ctx.setFillColor(FILL.warn)
+      ctx.fillPath()
+    }
+    const bar = col.addImage(ctx.getImage())
+    bar.imageSize = new Size(step, h)
+    col.addSpacer(4)
+    const label = col.addStack()
+    label.addSpacer()
+    txt(label, dayLetter(day.date), 11, day.today ? C.accent : C.sub, day.today ? 'bold' : 'medium')
+    label.addSpacer()
+  }
+  return true
+}
+
+function dailyWide(w, d, m, p, large) {
+  const width = m.mediumW - 32, compact = m.largeH < 350
+  w.url = URLS.home
+  dailyTop(w, p, d, m, large)
+  w.addSpacer()
+  divider(w, width)
+  w.addSpacer()
+  const coach = !large && hasParam('coach') && nudgeOf(p, d)
+  if (coach) {
+    const tip = w.addStack()
+    tip.url = coach.url
+    txt(tip, coach.title, 12, C.sub, 'medium', { lines: 2 })
+  } else forecastRow(w, p, d, m.height < 155)
+  if (!large) return
+
+  w.addSpacer()
+  const ms = monthSpentOf(d)
+  if (ms && p.goal && !p.goal.neutral) spentRow(w, ms, width, { labelSize: 13, size: 15, full: true })
+  w.addSpacer()
+  const chart = dailyChart(w, p, width, compact)
+  if (chart) w.addSpacer()
+  const n = nudgeOf(p, d)
+  if (n && p.nudge.kind !== 'due' && !['ahead', 'short', 'gap'].includes(p.nudge.kind)) {
+    const tip = w.addStack()
+    tip.url = n.url
+    const skip = p.nudge.kind === 'skip'
+    const message = skip ? DAILY.overBudget(STR.cat(String(p.nudge.category))) : n.title
+    txt(tip, message, 13, skip ? C.warn : C.sub, 'medium', { lines: 2 })
+    w.addSpacer()
+  }
+  const hasBill = (d.upcoming || []).some(u => u && String(u.date) >= todayKey())
+  if (hasBill) {
+    divider(w, width)
+    w.addSpacer()
+    coming(w, d, p, 1)
+  }
+}
+
+// Lock Screen. All marks use luminance. Keep the daily state identical to
+// Home, including when the allowance runs out before the end of the day.
+function dailyLock(w, d, m, p, family) {
+  const a = dailyReadout(p)
+  const o = outlook(p, d, true)
+  const over = !a.word && p.left < 0
+  const unit = over ? (ES ? 'de más hoy' : 'over today') : STR.leftShort
+  const plan = o.home ? 'WEST ' + o.value : DAILY.budget
+  const stamp = d.__stale ? '⚠︎ ' + stampTime(d.updated_at) : ''
+  const room = a.word || over ? 0 : roomGauge(p)
+  w.url = hasParam('quickadd') ? URLS.quickAdd : URLS.home
+  if (family === 'accessoryInline') {
+    const main = a.word ? a.value : a.value + ' ' + unit
+    txt(w, main + ' · ' + (stamp || plan), 13, WHITE, 'semibold', { msf: 0.85 })
+  } else if (family === 'accessoryCircular') {
+    w.addAccessoryWidgetBackground = true
+    const value = a.word ? (ES ? 'Pausa' : 'Pause') : moneyShort(Math.abs(p.left))
+    const label = over ? (ES ? 'exceso' : 'over') : STR.todayShort
+    const suffix = d.__stale ? '⚠︎ ' + label : label
+    const ring = w.addImage(ringImage(62, room, WHITE, whiteA(0.24), 4, value, suffix))
+    ring.imageSize = new Size(62, 62)
+    ring.centerAlignImage()
+  } else {
+    const lead = w.addStack()
+    lead.centerAlignContent()
+    txt(lead, a.value, a.word ? 17 : 20, WHITE, 'hero', { msf: 0.7 })
+    if (!a.word) {
+      lead.addSpacer(5)
+      txt(lead, unit, 12, whiteA(0.87), 'medium')
+    }
+    lead.addSpacer()
+    if (!a.word && !over) {
+      w.addSpacer(5)
+      addBar(w, m.rect - 5, 4, room, WHITE, whiteA(0.24))
+    }
+    w.addSpacer(5)
+    txt(w, stamp || plan, 12, whiteA(0.9), 'semibold')
   }
 }
 
@@ -1183,7 +1516,7 @@ function messageWidget(w, family, title, body, url) {
     return txt(w, title, 12, WHITE, 'bold', { lines: 2, msf: 0.92 })
   }
   const accessory = family.indexOf('accessory') === 0
-  txt(w, accessory ? title : '🐾 ' + title, 13, accessory ? WHITE : C.text, 'bold')
+  txt(w, title, accessory ? 13 : 16, accessory ? WHITE : C.text, 'bold')
   w.addSpacer(4)
   txt(w, body, 12, accessory ? whiteA(0.8) : C.sub, 'medium', { lines: accessory ? 2 : 3, msf: 0.92 })
   if (!accessory) {
@@ -1201,7 +1534,8 @@ function refreshDate() {
 
 // Entry point (named for v1 loaders: smartScreen).
 async function smartScreen() {
-  const family = (typeof config !== 'undefined' && config.widgetFamily) || 'medium'
+  const preview = hasParam('large') ? 'large' : hasParam('small') ? 'small' : 'medium'
+  const family = (typeof config !== 'undefined' && config.widgetFamily) || preview
   const accessory = family.indexOf('accessory') === 0
   const m = widgetMetrics()
   const w = new ListWidget()
@@ -1220,7 +1554,19 @@ async function smartScreen() {
     messageWidget(w, family, accessory ? STR.offline : STR.noCacheTitle, STR.noCache, URLS.home)
   } else {
     const d = res.data
-    if (family === 'small') small(w, d, m)
+    const largeFamily = family === 'large' || family === 'extraLarge'
+    // Keep the denser views available by parameter, including the goal grid.
+    const daily = !accessory && isCurrent(d) && !hasParam('detail') &&
+      !(hasParam('goals') && (largeFamily || family === 'small'))
+    if (accessory && isCurrent(d) && !hasParam('detail') && !hasParam('goals')) {
+      dailyLock(w, d, m, planOf(d), family)
+    } else if (daily) {
+      const plan = planOf(d)
+      const pad = m.height < 155 ? 12 : 16
+      w.setPadding(pad, 16, pad, 16)
+      if (family === 'small') dailySmall(w, d, m, plan)
+      else dailyWide(w, d, m, plan, largeFamily)
+    } else if (family === 'small') small(w, d, m)
     else if (family === 'large' || family === 'extraLarge') large(w, d, m)
     else if (family === 'accessoryRectangular') lockRect(w, d, m)
     else if (family === 'accessoryCircular') lockCirc(w, d)

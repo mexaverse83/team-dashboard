@@ -54,7 +54,7 @@ function buildLoader({ origin, token, legacyKey, generated }: { origin: string; 
   const q = (s: string) => JSON.stringify(s)
   return `// Mona widget loader (Scriptable), generated ${generated}.
 // Parameters (long-press › Edit widget › Parameter): goals, coach, spend,
-// quickadd, lang=es. The widget's design lives on the server.
+// quickadd, detail, lang=es. The widget's design lives on the server.
 
 const API_URL = ${q(`${origin}/api/finance/widget`)}
 const APP_URL = ${q(`${origin}/finance`)}

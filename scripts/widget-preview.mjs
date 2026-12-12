@@ -7,6 +7,8 @@
 //   npm run widget:preview -- --fixture live.json   (a saved GET /api/finance/widget)
 //   npm run widget:preview -- --fixture live.json --now 2026-10-29T09:44:00-06:00   (clock for the base cases)
 //
+//   npm run widget:preview -- --update-install     → refresh the example in Settings
+//
 // Offline and read-only: the page never touches the network.
 import { execSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -20,6 +22,9 @@ const argv = process.argv.slice(2)
 const flag = name => { const i = argv.indexOf(name); return i === -1 ? null : argv[i + 1] }
 // Renders are build output: default outside the repo so they never show up in git status.
 const outDir = resolve(flag('--out') || join(tmpdir(), 'widget-preview'))
+const install = argv.includes('--update-install')
+if (install && (flag('--fixture') || flag('--only') || flag('--now'))) throw new Error('Install previews use only the built-in examples')
+const examples = {}
 const only = (flag('--only') || '').split(',').filter(Boolean)
 mkdirSync(outDir, { recursive: true })
 
@@ -61,6 +66,19 @@ function boxFor(family, s) {
   return [257, 26, 0]
 }
 
+function spendingExample(spent) {
+  const d = structuredClone(fixtures.goalSafe)
+  const t = d.today
+  t.spent = spent
+  t.left = t.allowance - spent
+  t.week.at(-1).spent = spent
+  t.goal.buffer -= spent
+  t.goal.projected -= spent
+  t.goal.pct = Math.round(t.goal.projected / t.goal.target * 100)
+  d.month_spent.spent += spent
+  return d
+}
+
 const bigBuy = { ...fixtures.overToday, today: { ...fixtures.overToday.today, spent: 9000, left: 1880 - 9000, tomorrow: 0 } }
 // Inside the reserve: today's spend passes the room but not the pool, so the month still lands above target.
 const band = (() => {
@@ -77,15 +95,21 @@ const BOTH = ['light', 'dark']
 const cases = [
   ...FAMILIES.map(family => ({ name: family, family, fixture: base, schemes: BOTH })),
   { name: 'small-spent', family: 'small', fixture: fixtures.spentToday, now: fixtures.NOW_TODAY, schemes: BOTH },
-  { name: 'medium-spent', family: 'medium', fixture: fixtures.spentToday, now: fixtures.NOW_TODAY, schemes: ['light'] },
+  ...['medium', 'large'].map(family => ({ name: family + '-spent', family, fixture: fixtures.spentToday, now: fixtures.NOW_TODAY, schemes: BOTH })),
+  ...['small', 'medium', 'large'].map(family => ({ name: family + '-detail', family, param: 'detail', fixture: fixtures.goalSafe, now: fixtures.NOW_TODAY, schemes: BOTH })),
+  { name: 'medium-coach', family: 'medium', param: 'coach', fixture: fixtures.goalSafe, now: fixtures.NOW_TODAY, schemes: BOTH },
+  { name: 'medium-coach-es', family: 'medium', param: 'coach lang=es', fixture: fixtures.goalShort, screen: 'se', now: fixtures.NOW_TODAY, schemes: BOTH },
+  ...FAMILIES.map(family => ({ name: family + '-es-spent', family, param: 'lang=es', screen: 'se', fixture: fixtures.spentToday, now: fixtures.NOW_TODAY, schemes: BOTH })),
+  ...FAMILIES.map(family => ({ name: family + '-used', family, fixture: spendingExample(1880), now: fixtures.NOW_TODAY, schemes: ['dark'] })),
+  ...FAMILIES.map(family => ({ name: family + '-tight', family, fixture: spendingExample(1750), now: fixtures.NOW_TODAY, schemes: BOTH })),
   { name: 'small-over', family: 'small', fixture: fixtures.overToday, now: fixtures.NOW_TODAY, schemes: BOTH },
   { name: 'medium-over', family: 'medium', fixture: fixtures.overToday, now: fixtures.NOW_TODAY, schemes: BOTH },
-  { name: 'large-over', family: 'large', fixture: fixtures.overToday, now: fixtures.NOW_TODAY, schemes: ['dark'] },
+  { name: 'large-over', family: 'large', fixture: fixtures.overToday, now: fixtures.NOW_TODAY, schemes: BOTH },
   { name: 'rect-over', family: 'accessoryRectangular', fixture: fixtures.overToday, now: fixtures.NOW_TODAY, schemes: ['dark'] },
   { name: 'circ-over', family: 'accessoryCircular', fixture: fixtures.overToday, now: fixtures.NOW_TODAY, schemes: ['dark'] },
   { name: 'small-risk', family: 'small', fixture: fixtures.goalRisk, now: fixtures.NOW_TODAY, schemes: BOTH },
   { name: 'medium-risk', family: 'medium', fixture: fixtures.goalRisk, now: fixtures.NOW_TODAY, schemes: BOTH },
-  { name: 'large-risk', family: 'large', fixture: fixtures.goalRisk, now: fixtures.NOW_TODAY, schemes: ['light'] },
+  { name: 'large-risk', family: 'large', fixture: fixtures.goalRisk, now: fixtures.NOW_TODAY, schemes: BOTH },
   { name: 'rect-risk', family: 'accessoryRectangular', fixture: fixtures.goalRisk, now: fixtures.NOW_TODAY, schemes: ['dark'] },
   { name: 'inline-over', family: 'accessoryInline', fixture: fixtures.overToday, now: fixtures.NOW_TODAY, schemes: ['dark'] },
   { name: 'rect-es-over', family: 'accessoryRectangular', param: 'lang=es', fixture: fixtures.overToday, now: fixtures.NOW_TODAY, schemes: ['dark'] },
@@ -200,6 +224,11 @@ try {
       const rep = await p.evaluate(() => window.__REPORT)
       reports[name] = rep
       if (!rep || rep.error || rep.clipped.length || (rep.minFont != null && rep.minFont < 11)) problems++
+      if (install && c.name === 'medium-spent') {
+        await p.setViewport({ width: w + 40, height: h + 40, deviceScaleFactor: 2 })
+        await p.addStyleTag({ content: 'body { background: transparent } #widget { box-shadow: none }' })
+        examples[scheme] = await p.screenshot({ type: 'webp', quality: 97, encoding: 'base64', omitBackground: true, clip: { x: 20, y: 20, width: w, height: h } })
+      }
       await p.close()
     }
   }
@@ -214,3 +243,14 @@ for (const [name, rep] of Object.entries(reports)) {
 }
 console.log(`\n${Object.keys(reports).length} renders → ${outDir}${problems ? ` (${problems} with problems)` : ''}`)
 process.exitCode = problems ? 1 : 0
+
+if (install && !problems && examples.light && examples.dark) {
+  writeFileSync(join(root, 'src/widget/preview-images.ts'), `// Generated by npm run widget:preview -- --update-install from the spentToday fixture.
+export const WIDGET_PREVIEW = {
+  width: 364,
+  height: 170,
+  light: 'data:image/webp;base64,${examples.light}',
+  dark: 'data:image/webp;base64,${examples.dark}',
+}
+`)
+}

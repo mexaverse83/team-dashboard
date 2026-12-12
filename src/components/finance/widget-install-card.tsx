@@ -18,15 +18,16 @@ const PHONES = [
 type PhoneSlot = (typeof PHONES)[number]['value']
 
 const PARAMETERS: Array<{ value: string; label: string }> = [
-  { value: '(empty)', label: 'Left to spend, spend pace and WEST' },
-  { value: 'coach', label: 'Medium: today’s Mona line instead of the chart' },
-  { value: 'goals', label: 'Small: baby and WEST milestones' },
-  { value: 'spend', label: 'Lock-screen circle: everyday budget gauge' },
-  { value: 'quickadd', label: 'Lock screen: tap to add a transaction' },
+  { value: '(empty)', label: 'Daily spending and the WEST savings forecast' },
+  { value: 'coach', label: 'Medium widget with a budget tip instead of the WEST forecast' },
+  { value: 'goals', label: 'Savings first on small and circular widgets, all goals on large' },
+  { value: 'spend', label: 'Daily spending gauge on the Lock Screen' },
+  { value: 'quickadd', label: 'Tap the small or Lock Screen widget to add a transaction' },
+  { value: 'detail', label: 'Previous detailed layout with extra figures' },
   { value: 'lang=es', label: 'Spanish labels (combine, e.g. “coach lang=es”)' },
 ]
 
-const PREVIEW_ALT = 'Example medium widget showing left to spend, spend pace and WEST progress'
+const PREVIEW_ALT = 'Example medium widget showing today’s remaining spending limit and the monthly WEST savings forecast'
 
 export function WidgetInstallCard({ className }: { className?: string }) {
   const [slot, setSlot] = useState<PhoneSlot>('0')
@@ -47,7 +48,7 @@ export function WidgetInstallCard({ className }: { className?: string }) {
     <Card className={className}>
       <CardHeader
         title={<span className="inline-flex items-center gap-2"><Smartphone className="h-4 w-4 text-fg-secondary" aria-hidden />Phone widget</span>}
-        description="Home-screen and lock-screen widgets for iPhone, via the free Scriptable app. Numbers refresh about every 30 minutes and match this dashboard."
+        description="Use Scriptable on iPhone to see what’s left for extras after bills and planned savings. The widget requests an update every 30 minutes. iOS decides when it refreshes."
       />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,364px)_minmax(0,1fr)] lg:items-start lg:gap-8">
@@ -55,7 +56,7 @@ export function WidgetInstallCard({ className }: { className?: string }) {
           {/* One preview at native size, matching the app's theme (dark unless data-theme=light). */}
           <Image src={WIDGET_PREVIEW.dark} alt={PREVIEW_ALT} width={WIDGET_PREVIEW.width} height={WIDGET_PREVIEW.height} unoptimized className="h-auto w-full rounded-[22px] shadow-[0_1px_3px_rgba(0,0,0,0.5)] [[data-theme=light]_&]:hidden" />
           <Image src={WIDGET_PREVIEW.light} alt={PREVIEW_ALT} width={WIDGET_PREVIEW.width} height={WIDGET_PREVIEW.height} unoptimized className="hidden h-auto w-full rounded-[22px] shadow-[0_1px_3px_rgba(15,23,42,0.14)] [[data-theme=light]_&]:block" />
-          <figcaption className="text-label text-fg-tertiary">Example numbers. The widget follows your iPhone’s light or dark appearance.</figcaption>
+          <figcaption className="text-label text-fg-tertiary">Example amounts. Tap + to log a purchase. The gauge empties as you spend. WEST shows how predicted savings compare with this month’s plan.</figcaption>
         </figure>
 
         <div className="flex flex-col gap-4">
@@ -81,6 +82,7 @@ export function WidgetInstallCard({ className }: { className?: string }) {
             <li><span className="font-semibold text-fg">3.</span> Long-press the home or lock screen, add a <span className="font-medium text-fg">Scriptable</span> widget, tap it and pick <span className="font-medium text-fg">Finance</span> as the script.</li>
           </ol>
 
+          <p className="text-label text-fg-secondary">Already installed? Run Finance in Scriptable once to check for the new design. Leave Parameter blank for the daily view.</p>
           <details className="rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm">
             <summary className="cursor-pointer select-none py-1 font-medium text-fg">Widget parameters</summary>
             <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 pb-1">
