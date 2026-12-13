@@ -72,7 +72,9 @@ export default function TransactionsClient() {
     const enriched = enrichTransactions(rows, cats).sort(byNewest)
     setCategories(cats)
     setTransactions(enriched)
-    primeQuickAddData({ categories: cats, history: enriched })
+    // A preview cannot rule out duplicates in the rest of the ledger.
+    // Until the full read succeeds, quick-add loads its own history on demand.
+    if (fullLoaded.current) primeQuickAddData({ categories: cats, history: enriched })
   }, [])
 
   const fetchCategories = async (): Promise<FinanceCategory[]> => {
@@ -117,7 +119,7 @@ export default function TransactionsClient() {
       const categories = fetchCategories()
       const preview = Promise.all([categories, transactionsQuery().range(0, FIRST_PAINT_ROWS - 1)])
       void fetchAll(categories)
-      // The preview and full ledger already prime categories and history.
+      // The full ledger already primes categories and history.
       void loadQuickAddRules().then(rules => {
         if (cancelled) return
         primeQuickAddData({ rules })

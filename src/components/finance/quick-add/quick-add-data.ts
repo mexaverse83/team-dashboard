@@ -1,6 +1,6 @@
 // Module-scope cache for the global quick-add sheet (MOB-01): categories,
 // rules and a narrow ~200-day history window (suggestions, duplicate check,
-// one-off median). Never the full ledger. Shared across route visits.
+// one-off median). Transactions can prime it with the full ledger.
 import { supabase } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/supabase-fetch-all'
 import { DEFAULT_CATEGORIES } from '@/lib/finance-utils'
@@ -58,6 +58,7 @@ export function loadQuickAddData({ force = false }: { force?: boolean } = {}): P
       .finally(() => { inflight = null })
     return inflight
   }
+  const initialHistory = cache?.history
   const since = addDaysKey(mexicoCityToday(), -HISTORY_DAYS)
   inflight = (async () => {
     try {
@@ -68,6 +69,11 @@ export function loadQuickAddData({ force = false }: { force?: boolean } = {}): P
           .catch(() => cache?.history ?? []),
         loadQuickAddRules({ force }),
       ])
+      // A full ledger primed during this request supersedes the narrow window.
+      if (cache?.categories.length && cache.history !== initialHistory) {
+        cache = { ...cache, rules, rulesLoaded: true }
+        return cache
+      }
       const categories = catRes.data && catRes.data.length > 0 ? catRes.data as FinanceCategory[] : (cache?.categories?.length ? cache.categories : DEFAULT_CATEGORIES)
       cache = { categories, rules, history, loadedAt: Date.now(), rulesLoaded: true }
       return cache

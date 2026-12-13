@@ -35,5 +35,6 @@ rows across all queries, down from 2,600 including narrow history rows. The
 preview intentionally overlaps the full ledger to preserve fast access and
 independent error handling. With all reads mocked, these counts measure work
 saved. Live latency depends on request concurrency and connection speed.
-An explicit quick-add request before the preview lands may still need its
-own history.
+Quick-add opened before the full read finishes, or after a failed full read,
+uses its own history window when the cache is cold. The preview cannot
+suppress a duplicate warning for a transaction beyond row 200.
