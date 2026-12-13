@@ -104,6 +104,7 @@ describe('day groups', () => {
     expect(dayLabel('2026-10-28', now)).toEqual({ label: 'Today', sublabel: 'Oct 28' })
     expect(dayLabel('2026-10-27', now)).toEqual({ label: 'Yesterday', sublabel: 'Oct 27' })
     expect(dayLabel('2026-10-22', now)).toEqual({ label: 'Thu, Oct 22', sublabel: '' })
+    expect(dayLabel('2025-12-31', new Date(2026, 0, 1))).toEqual({ label: 'Yesterday', sublabel: 'Dec 31, 2025' })
     expect(dayLabel('2025-12-31', now).label).toBe('Wed, Dec 31, 2025')
   })
 

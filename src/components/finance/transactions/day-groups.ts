@@ -1,5 +1,5 @@
 import { mxNow, localDateKey, parseLocalDateKey } from '@/lib/dates'
-import { formatWeekdayShort } from '@/lib/format'
+import { formatDateShort, formatWeekdayShort } from '@/lib/format'
 
 export interface DayGroup<T> {
   /** 'YYYY-MM-DD' */
@@ -20,11 +20,11 @@ export function dayLabel(dateKey: string, now: Date = mxNow()): { label: string;
   const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
   const yesterday = localDateKey(y)
   const d = parseLocalDateKey(dateKey)
-  const short = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })
-  if (dateKey === today) return { label: 'Today', sublabel: short }
-  if (dateKey === yesterday) return { label: 'Yesterday', sublabel: short }
-  if (d.getFullYear() !== now.getFullYear()) return { label: d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }), sublabel: '' }
-  return { label: formatWeekdayShort(dateKey), sublabel: '' }
+  if (dateKey === today || dateKey === yesterday) {
+    return { label: dateKey === today ? 'Today' : 'Yesterday', sublabel: formatDateShort(d, { now }) }
+  }
+  if (Number.isNaN(d.getTime())) return { label: 'Invalid Date', sublabel: '' }
+  return { label: formatWeekdayShort(d, { withYear: d.getFullYear() !== now.getFullYear() }), sublabel: '' }
 }
 
 /** Rows must already be sorted newest first; groups keep that order. */

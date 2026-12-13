@@ -11,6 +11,7 @@ import {
   formatTrendPct,
   formatPct,
   formatRelativeDue,
+  formatShares,
   formatWeekdayShort,
   MINUS,
 } from '@/lib/format'
@@ -124,6 +125,16 @@ describe('formatCoinPrice', () => {
   })
 })
 
+describe('formatShares', () => {
+  it('keeps history precision and compact holdings precision independent', () => {
+    expect(formatShares(0.34692423)).toBe('0.34692423')
+    expect(formatShares(0.34692423, { short: true })).toBe('0.3469')
+    expect(formatShares(-100.127, { short: true })).toBe('-100.13')
+    expect(formatShares(1234.127)).toBe('1,234.127')
+    expect(formatShares(0, { short: true })).toBe('0')
+  })
+})
+
 describe('dates', () => {
   const now = new Date(2026, 9, 28, 12)
 
@@ -141,6 +152,28 @@ describe('dates', () => {
     expect(formatMonthShort('2027-01')).toBe("Jan '27")
     expect(formatMonthShort('2026-10', { withYear: true })).toBe("Oct '26")
     expect(formatMonthShort('2027-01', { withYear: false })).toBe('Jan')
+  })
+
+  it('keeps local dates across time zone changes after warming all label styles', () => {
+    const tz = process.env.TZ
+    try {
+      for (const zone of ['Asia/Tokyo', 'America/Mexico_City']) {
+        process.env.TZ = zone
+        for (const hour of [0, 23]) {
+          const d = new Date(2028, 1, 29, hour, 30)
+          expect(formatDateShort(d, { now })).toBe('Feb 29, 2028')
+          expect(formatDateShort(d, { withYear: false })).toBe('Feb 29')
+          expect(formatWeekdayShort(d, { withYear: true })).toBe('Tue, Feb 29, 2028')
+          expect(formatWeekdayShort(d)).toBe('Tue, Feb 29')
+          expect(formatMonthShort(d)).toBe('Feb')
+          expect(formatMonthLong(d)).toBe('February 2028')
+          expect(formatMonthLong(d, { short: true })).toBe('Feb 2028')
+        }
+      }
+    } finally {
+      if (tz === undefined) delete process.env.TZ
+      else process.env.TZ = tz
+    }
   })
 
   it('relative due', () => {

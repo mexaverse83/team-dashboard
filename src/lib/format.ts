@@ -177,6 +177,13 @@ export function formatCoinPrice(n: number | null | undefined, opts: { currency?:
   return `${n < 0 ? MINUS : ''}$${numberFormat(decimals, decimals).format(abs)}${suffix ? ` ${currency}` : ''}`
 }
 
+// Fractional shares keep eight places in history. Dense holdings cells use
+// up to four decimals below 100 shares, and two for larger positions.
+export function formatShares(n: number, opts: { short?: boolean } = {}): string {
+  const digits = !opts.short ? 8 : n === 0 ? 0 : Math.abs(n) >= 100 ? 2 : 4
+  return numberFormat(0, digits).format(n)
+}
+
 type DateInput = string | Date | null | undefined
 
 function toLocalDate(input: DateInput): Date | null {
@@ -185,20 +192,41 @@ function toLocalDate(input: DateInput): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
+// Reuse one formatter per label style. A default-zone formatter captures the
+// zone at construction, which can go stale in a long-lived tab after travel.
+// Pass the current local calendar fields to a fixed-zone formatter instead.
+function localDayFormatter(options: Intl.DateTimeFormatOptions) {
+  let formatter: Intl.DateTimeFormat | undefined
+  return (d: Date) => {
+    formatter ??= new Intl.DateTimeFormat(APP_LOCALE, { ...options, timeZone: 'UTC' })
+    const day = new Date(0)
+    day.setUTCFullYear(d.getFullYear(), d.getMonth(), d.getDate())
+    return formatter.format(day)
+  }
+}
+
+const shortDay = localDayFormatter({ month: 'short', day: 'numeric' })
+const datedDay = localDayFormatter({ month: 'short', day: 'numeric', year: 'numeric' })
+const weekday = localDayFormatter({ weekday: 'short', month: 'short', day: 'numeric' })
+const datedWeekday = localDayFormatter({ weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+const monthName = localDayFormatter({ month: 'short' })
+const shortMonthYear = localDayFormatter({ month: 'short', year: 'numeric' })
+const longMonthYear = localDayFormatter({ month: 'long', year: 'numeric' })
+
 /** 'Oct 28' (adds ', 2025' when `withYear` or, with 'auto', when the year differs from `now`). */
 export function formatDateShort(input: DateInput, opts: { withYear?: boolean | 'auto'; now?: Date } = {}): string {
   const d = toLocalDate(input)
   if (!d) return EMPTY_VALUE
   const { withYear = 'auto', now = new Date() } = opts
   const showYear = withYear === true || (withYear === 'auto' && d.getFullYear() !== now.getFullYear())
-  return d.toLocaleDateString(APP_LOCALE, { month: 'short', day: 'numeric', ...(showYear ? { year: 'numeric' } : {}) })
+  return showYear ? datedDay(d) : shortDay(d)
 }
 
 /** 'Wed, Oct 28' — for day group headers and due dates. */
-export function formatWeekdayShort(input: DateInput): string {
+export function formatWeekdayShort(input: DateInput, opts: { withYear?: boolean } = {}): string {
   const d = toLocalDate(input)
   if (!d) return EMPTY_VALUE
-  return d.toLocaleDateString(APP_LOCALE, { weekday: 'short', month: 'short', day: 'numeric' })
+  return opts.withYear ? datedWeekday(d) : weekday(d)
 }
 
 /**
@@ -210,7 +238,7 @@ export function formatMonthShort(input: DateInput, opts: { withYear?: boolean | 
   const d = toLocalDate(input)
   if (!d) return EMPTY_VALUE
   const { withYear = 'auto' } = opts
-  const name = d.toLocaleDateString(APP_LOCALE, { month: 'short' })
+  const name = monthName(d)
   const showYear = withYear === true || (withYear === 'auto' && d.getMonth() === 0)
   return showYear ? `${name} '${String(d.getFullYear()).slice(2)}` : name
 }
@@ -219,7 +247,7 @@ export function formatMonthShort(input: DateInput, opts: { withYear?: boolean | 
 export function formatMonthLong(input: DateInput, opts: { short?: boolean } = {}): string {
   const d = toLocalDate(input)
   if (!d) return EMPTY_VALUE
-  return d.toLocaleDateString(APP_LOCALE, { month: opts.short ? 'short' : 'long', year: 'numeric' })
+  return opts.short ? shortMonthYear(d) : longMonthYear(d)
 }
 
 /** 'today' · 'tomorrow' · 'in 4 days' · 'yesterday' · '3 days ago', by local calendar day. */
