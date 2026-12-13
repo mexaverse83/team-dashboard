@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest'
 import {
   CHART,
   chartAnimationProps,
@@ -38,6 +39,12 @@ describe('chart theme', () => {
 
   it('animation follows reduced motion', () => {
     expect(chartAnimationProps()).toEqual({ isAnimationActive: true, animationDuration: 400 })
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    try {
+      expect(chartAnimationProps().isAnimationActive).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('trims leading empty periods and describes a series', () => {
