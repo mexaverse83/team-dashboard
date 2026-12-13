@@ -58,10 +58,16 @@ const rowsOf = <T>(res: Res<T>): T[] => {
   return res.data || []
 }
 
-export async function buildSummary(
+export async function buildSummary(supabase: SupabaseClient, options?: BuildSummaryOptions): Promise<SummaryResponse> {
+  return (await buildSummaryWithWest(supabase, options)).summary
+}
+
+// Server-only context. Reuse the exact projection behind the summary for the
+// widget and insights without adding raw assets to the public summary response.
+export async function buildSummaryWithWest(
   supabase: SupabaseClient,
   { months: requestedMonths = 3, now = new Date(), west: westOverride, cryptoInputs: suppliedCrypto }: BuildSummaryOptions = {},
-): Promise<SummaryResponse> {
+) {
   const months = Number.isFinite(requestedMonths) ? Math.min(Math.max(Math.trunc(requestedMonths), 1), 12) : 3
   // Every date sits on the household's Mexico City calendar: Vercel runs in
   // UTC, which is already tomorrow after ~6pm local.
@@ -413,7 +419,7 @@ export async function buildSummary(
     goalMonthlyNeeded: goalsBuild.total_monthly_needed, discretionary, wantsBudgets,
   })
 
-  return {
+  const summary: SummaryResponse = {
     period: { start: startStr, end: today },
     income: {
       sources: incSources,
@@ -501,5 +507,5 @@ export async function buildSummary(
       real_estate_confirmed_at: west?.staleness.real_estate_confirmed_at ?? null,
     },
   }
+  return { summary, west, categories }
 }
-
