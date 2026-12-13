@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { formatShares } from '@/lib/format'
 
 // A stock's mark: the company logo (Financial Modeling Prep's keyless logo
 // CDN) on a white tile so transparent and solid logos look alike in both
@@ -44,12 +45,5 @@ export function TickerBadge({ ticker, size = 32 }: { ticker: string; size?: numb
   )
 }
 
-/** Shares to 8 decimals at most (GBM sells fractions like 0.34692423). */
-export const formatShares = (n: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 8 }).format(n)
-
-/** Shorter shares for table cells: 4 decimals under 1 share, else 2–4. */
-export function formatSharesShort(n: number): string {
-  const abs = Math.abs(n)
-  const digits = abs === 0 ? 0 : abs >= 100 ? 2 : 4
-  return new Intl.NumberFormat('en-US', { maximumFractionDigits: digits }).format(n)
-}
+export { formatShares }
+export const formatSharesShort = (n: number) => formatShares(n, { short: true })

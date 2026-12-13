@@ -52,14 +52,17 @@ export interface MexicoCityDateParts {
   dayOfWeek: number
 }
 
+let mxCalendar: Intl.DateTimeFormat | undefined
+
 /** Calendar components of `now` on the Mexico City clock. */
 export function mexicoCityDateParts(now: Date = new Date()): MexicoCityDateParts {
-  const parts = new Intl.DateTimeFormat('en-US', {
+  mxCalendar ??= new Intl.DateTimeFormat('en-US', {
     timeZone: MX_TIME_ZONE,
     year: 'numeric',
     month: 'numeric',
     day: 'numeric',
-  }).formatToParts(now)
+  })
+  const parts = mxCalendar.formatToParts(now)
   const values = Object.fromEntries(parts.map(part => [part.type, part.value]))
   const year = Number(values.year)
   const month = Number(values.month)
