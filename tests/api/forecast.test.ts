@@ -1,12 +1,28 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import { performance } from 'node:perf_hooks'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const state = vi.hoisted(() => ({ tables: {} as Record<string, unknown[]>, fail: '' }))
+const state = vi.hoisted(() => ({ trace: [] as string[], latency: false, tables: {} as Record<string, unknown[]>, fail: '' }))
 vi.mock('@/lib/supabase-admin', () => {
   const client = { from: (table: string) => {
-    const chain: Record<string, unknown> = { then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve({ data: state.tables[table] ?? [], error: state.fail === table ? { message: 'offline' } : null }).then(resolve, reject) }
-    for (const method of ['select', 'eq', 'gte', 'lte', 'lt', 'gt', 'in', 'contains', 'order', 'limit', 'range']) chain[method] = () => chain
+    let data = state.tables[table] ?? []
+    const chain: Record<string, unknown> = {
+      async then(resolve: (v: unknown) => unknown) {
+        if (state.latency && table === 'finance_transactions') {
+          await delay(20)
+          state.trace.push('page')
+        }
+        return resolve({ data, error: state.fail === table ? { message: 'offline' } : null })
+      },
+    }
+    for (const method of ['select', 'eq', 'gte', 'lte', 'lt', 'gt', 'in', 'contains', 'order', 'limit']) chain[method] = () => chain
+    chain.range = (from: number, to: number) => {
+      data = data.slice(from, to + 1)
+      return chain
+    }
     return chain
   } }
   return {
@@ -17,13 +33,19 @@ vi.mock('@/lib/supabase-admin', () => {
   }
 })
 vi.mock('@/lib/finance-api-auth', () => ({ authorizeFinanceRequest: async () => ({ ok: true }) }))
-vi.mock('@/lib/stock-prices', () => ({ fetchUsdMxn: async () => ({ rate: 18.44, source: 'yahoo' }) }))
+vi.mock('@/lib/stock-prices', () => ({ fetchUsdMxn: async () => {
+  if (state.latency) {
+    state.trace.push('fx')
+    await delay(35)
+  }
+  return { rate: 18.44, source: 'yahoo' }
+} }))
 import { GET } from '@/app/api/finance/forecast/route'
 
 type Ev = { source_id: string; date: string; type: string; amount_mxn: number; name: string }
 
 beforeEach(() => {
-  state.tables = {}; state.fail = ''
+  state.tables = {}; state.fail = ''; state.latency = false; state.trace = []
   vi.useFakeTimers(); vi.setSystemTime(new Date('2026-02-01T02:00:00Z')) // still January 31 in Mexico City
 })
 afterEach(() => vi.useRealTimers())
@@ -154,4 +176,84 @@ describe('monthly payment board', () => {
     const scoped = await (await GET(new NextRequest('http://localhost/api/finance/forecast?payments=1&owner=Laura'))).json()
     expect(scoped.payments).toBeUndefined()
   })
+})
+
+it('uses complete months across pages and keeps scheduled spending out of the daily rate', async () => {
+  const benchmark = process.env.BENCH_FORECAST === '1'
+  const perMonth = benchmark ? 1200 : 250
+  const months = ['2025-08', '2025-09', '2025-10', '2025-11', '2025-12', '2026-01']
+  state.tables.finance_transactions = months.flatMap((month, i) =>
+    Array.from({ length: perMonth }, (_, j) => ({
+      id: month + '-' + j, type: 'expense', transaction_date: month + '-10',
+      merchant: j % 5 === 0 ? 'WEST' : 'Groceries', tags: j % 5 === 1 ? ['auto-msi'] : [],
+      amount_mxn: 10 * (i + 1),
+    })))
+  const samples: number[] = []
+  let data
+  for (let i = 0; i < (benchmark ? 106 : 1); i++) {
+    const start = performance.now()
+    data = await forecast()
+    if (i >= 5) samples.push(performance.now() - start)
+  }
+  // October, November and December contain 30, 40 and 50 MXN purchases.
+  expect(data.assumptions.typical_variable_monthly).toBe(perMonth * 0.6 * 40)
+  if (benchmark) console.log('Forecast median ms', samples.sort((a,b) => a-b)[50],
+    createHash('sha256').update(JSON.stringify(data)).digest('hex'))
+})
+
+it('starts the USD conversion alongside ledger paging', async () => {
+  state.latency = true
+  state.tables.finance_recurring_income = [
+    { id: 'usd', name: 'Salary', recurrence: 'monthly', day_of_month: 10, amount: 1000, currency: 'USD', active: true },
+  ]
+  state.tables.finance_transactions = Array.from({ length: 1250 }, (_, i) => ({
+    id: String(i), transaction_date: '2025-11-10', type: 'expense', amount_mxn: 10,
+  }))
+  const benchmark = process.env.BENCH_FORECAST === '1'
+  const samples = []
+  for (let i = 0; i < (benchmark ? 11 : 1); i++) {
+    state.trace = []
+    const start = performance.now()
+    const data = await forecast()
+    samples.push(performance.now() - start)
+    expect(data.events).toContainEqual(expect.objectContaining({ source_id: 'usd', amount_mxn: 18440 }))
+  }
+  if (benchmark) console.log('With FX median ms', samples.sort((a,b) => a-b)[5], state.trace)
+  else expect(state.trace).toEqual(['fx', 'page', 'page'])
+})
+
+it('keeps a personal schedule independent of the household transaction ledger', async () => {
+  state.latency = true
+  state.tables.finance_transactions = Array.from({ length: 1250 }, (_, i) => ({
+    id: String(i), transaction_date: '2025-11-10', type: 'expense', amount_mxn: 10,
+  }))
+  state.tables.finance_recurring = [
+    { id: 'r', name: 'Rent', amount: 8000, owner: 'laura', frequency: 'monthly', next_due_date: '2026-02-01' },
+    { id: 's', name: 'Internet', amount: 200, owner: 'Bernardo', frequency: 'monthly', next_due_date: '2026-02-01' },
+  ]
+  const benchmark = process.env.BENCH_FORECAST === '1'
+  const samples = []
+  let data
+  for (let i = 0; i < (benchmark ? 11 : 1); i++) {
+    state.trace = []
+    const start = performance.now()
+    data = await (await GET(new NextRequest('http://localhost/api/finance/forecast?owner=Laura&payments=1'))).json()
+    samples.push(performance.now() - start)
+    expect(data.events.map((e: Ev) => e.name)).toEqual(['Rent', 'Rent'])
+    expect(data.assumptions.typical_variable_monthly).toBe(0)
+    expect(data.payments).toBeUndefined()
+  }
+  if (benchmark) console.log('Personal median ms', samples.sort((a,b) => a-b)[5], state.trace,
+    createHash('sha256').update(JSON.stringify(data)).digest('hex'))
+  else expect(state.trace).toEqual([])
+})
+
+it('keeps a failed household ledger read visible and skips unneeded owner lookups', async () => {
+  for (const table of ['finance_transactions', 'finance_categories', 'finance_real_estate_targets']) {
+    state.fail = table
+    const response = await GET(new NextRequest('http://localhost/api/finance/forecast'))
+    expect(response.status).toBe(503)
+    expect(await response.json()).toHaveProperty('error')
+    expect((await GET(new NextRequest('http://localhost/api/finance/forecast?owner=Laura'))).status).toBe(200)
+  }
 })
