@@ -79,7 +79,11 @@ export function payoffMarket(
       })
   }
   const net = west.assumptions?.investment_return_basis === 'gbm-net' ? west.assumptions.investment_return : null
+  const recent = (west.behavioral?.monthly_net_savings_history ?? [])
+    .filter((row) => row.month < west.as_of.slice(0, 7) && Number.isFinite(row.net))
+    .slice(-3)
   return {
+    lowestNet: recent.length >= 2 ? Math.min(...recent.map((row) => row.net)) : null,
     history: [...snapshots.values()].sort((a, b) => a.day.localeCompare(b.day)).slice(-6),
     gbmNet: net != null && Number.isFinite(net) && net > 0 && net < 0.3 ? net : null,
     rates:
@@ -102,9 +106,15 @@ export function westPayoff(base: HouseholdBase, family: Overrides = {}, saved?: 
   const fullMonths = Math.max(0, months - 1)
   const payments = base.payments.slice(0, fullMonths)
   if (payments.length !== fullMonths || payments.some((n) => !Number.isFinite(n) || n < 0)) return null
-  const scheduled = payments.reduce((sum, n) => sum + n, 0)
+  const pendingNow = months > 0 && base.balloonMonth === now && base.pendingBalloon ? base.balloonAmount : 0
+  const scheduled = payments.reduce((sum, n) => sum + n, pendingNow)
+  // The historical surplus already includes ordinary instalments. A one-off
+  // balloon is excluded from that surplus, so it also has to come out of cash.
+  const balloon =
+    base.balloonMonth && base.balloonMonth > now && base.balloonMonth < payoffMonth ? base.balloonAmount : pendingNow
+  if (!Number.isFinite(balloon) || balloon < 0 || balloon > scheduled) return null
   const due = edits.payoff ?? base.dueNow - scheduled
-  if (due <= 0) return null
+  if (!Number.isFinite(due) || due <= 0) return null
   const { payoff, additional = 0, term, maxLoan, ...changes } = edits
   // Only household budgeting assumptions follow the family plan. December-only
   // proceeds, a sample loan, seller discount and bank terms never carry over.
@@ -123,26 +133,33 @@ export function westPayoff(base: HouseholdBase, family: Overrides = {}, saved?: 
     ...changes,
   }
   const horizon = { ...base, due, months, payments }
-  function screen(retirementBudget = defaults.retirementBudget, furniture = defaults.furniture, growth = 0) {
+  function screen(
+    retirementBudget = defaults.retirementBudget,
+    furniture = defaults.furniture,
+    growth = 0,
+    years = term,
+  ) {
     const values = {
       ...defaults,
       otherAtDelivery: additional + growth,
       furniture,
       ...(retirementBudget == null ? {} : { retirementBudget }),
     }
-    const plan = simulateFamily(horizon, values)
+    const plan = simulateFamily(horizon, values, balloon)
     if (!plan) return null
     const options = plan.terms.map((row) => ({
       ...row,
-      eligible: row.fits && (!term || row.years === term) && (maxLoan == null || row.loan <= maxLoan),
+      eligible: row.fits && (!years || row.years === years) && (maxLoan == null || row.loan <= maxLoan),
     }))
-    const choice = plan.path === 'mortgage' ? options.find((row) => row.eligible) : undefined
+    // Compare lifetime interest, upfront fee and recurring charges. Prefer
+    // the shorter commitment when the estimated costs tie.
+    const choice =
+      plan.path === 'mortgage'
+        ? options.filter((row) => row.eligible).sort((a, b) => a.cost - b.cost || a.years - b.years)[0]
+        : undefined
     const action = plan.path === 'cash' ? 'cash' : choice ? 'borrow' : 'wait'
     const payment = choice?.payment ?? 0
-    const reserve = Math.max(
-      base.reserveFloor,
-      (values.essentials + values.extraMonthly + payment) * values.reserveMonths,
-    )
+    const reserve = choice?.reserve ?? plan.floor
     return {
       action,
       reason: plan.path,
@@ -173,32 +190,56 @@ export function westPayoff(base: HouseholdBase, family: Overrides = {}, saved?: 
     const deferred = screen(defaults.retirementBudget, furniture)
     if (deferred && deferred.action !== 'wait') plan = deferred
     else if (defaults.retirementBudget == null) {
+      // Only when the example targets fail, find the lowest-cost feasible
+      // path first. Then restore as much of the extra transfer as that path
+      // allows. Maximizing the transfer first can force decades of interest.
+      const lean = screen(0, furniture)
       let low = 0
       let high = Math.floor(original.retirement)
-      while (low <= high) {
+      while (lean && lean.action !== 'wait' && low <= high) {
         const mid = Math.floor((low + high) / 2)
-        const candidate = screen(mid, furniture)
-        if (candidate && candidate.action !== 'wait') {
+        const candidate = screen(mid, furniture, 0, lean.choice?.years)
+        if (candidate?.action === lean.action) {
           plan = candidate
           low = mid + 1
         } else high = mid - 1
       }
+      // Restore the full comparison table for the chosen budget.
+      if (plan !== original) plan = screen(plan.retirement, plan.furniture) ?? plan
     }
   }
-  // Balance changes include deposits. Only model yield on the GBM money
-  // available for WEST, without projecting appreciation on planned savings.
-  const investable = Math.max(
-    0,
-    Math.min(base.defaults.liquid, defaults.liquid) -
-      defaults.babyBills -
-      defaults.closing -
-      plan.furniture -
-      Math.max(0, plan.reserve - defaults.separateReserve),
-  )
-  const growth =
-    market?.gbmNet && fullMonths > 0 && edits.liquid == null
-      ? Math.floor(investable * Math.expm1((Math.log1p(market.gbmNet) * fullMonths) / 12))
-      : 0
+  // Forecast liquid funds separately from what the household can commit.
+  // Never compound planned transfers, outside reserves or manual cash quotes.
+  function forecast(budget: typeof plan) {
+    const heldBack = Math.max(0, budget.reserve - defaults.separateReserve)
+    const fee = ((budget.choice?.loan ?? 0) * defaults.fee) / 100
+    const investable = Math.max(0, budget.available - additional - Math.max(0, budget.saved) - heldBack - fee)
+    const growth =
+      market?.gbmNet && fullMonths && edits.liquid == null
+        ? Math.floor(investable * Math.expm1((Math.log1p(market.gbmNet) * fullMonths) / 12))
+        : 0
+    const net = defaults.monthlyNet - defaults.spending
+    const slower =
+      market?.lowestNet != null && fullMonths > 0 && net > market.lowestNet
+        ? Math.ceil((net - market.lowestNet) * fullMonths)
+        : 0
+    return {
+      afterCosts: budget.available + growth,
+      growth,
+      heldBack,
+      fee,
+      withoutGrowth: budget.available,
+      forPrice: Math.floor(budget.available - heldBack - fee),
+      slowerPace: slower ? budget.available - slower : null,
+    }
+  }
+  const cash = forecast(plan)
+  const selected = plan.choice
+  const longer =
+    selected && !term
+      ? plan.options.find((row) => row.eligible && row.years > selected.years && row.cost > selected.cost)
+      : undefined
+  const { growth } = cash
   const expected = growth > 0 ? screen(plan.retirement, plan.furniture, growth) : null
   const reference = plan.choice ?? plan.options.find((row) => row.years === (term ?? 20))
   const examples = reference?.loan
@@ -236,6 +277,18 @@ export function westPayoff(base: HouseholdBase, family: Overrides = {}, saved?: 
     fullMonths,
     due,
     scheduled,
+    balloon,
+    pendingNow,
+    comparison:
+      longer && plan.choice
+        ? {
+            years: longer.years,
+            savedCost: longer.cost - plan.choice.cost,
+            extraMonthly: plan.choice.payment - longer.payment,
+          }
+        : null,
+    forecast: cash,
+    unchanged: plan !== original ? forecast(original) : null,
     dueNow: base.dueNow,
     missing,
     term,

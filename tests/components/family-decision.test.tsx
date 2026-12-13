@@ -118,6 +118,20 @@ describe('Apartment decisions', () => {
       ]),
     )
   })
+  it('shows private projected cash, amounts due and a lower-cost term, then recalculates a cash preview', async () => {
+    const writes = mockPayoff()
+    render(<Apartment />)
+    const cash = (await screen.findByText('Projected October cash')).parentElement!
+    expect(cash.querySelector('[data-money]')).toHaveTextContent('$6,398,785')
+    expect(cash).toHaveTextContent('Before reserves, closing costs and lender fees')
+    expect(screen.getByText('Owed in October').parentElement).toHaveTextContent('$8,375,000')
+    expect(screen.getByText(/Compared with 15 years/)).toHaveTextContent('$1,019,484')
+    fireEvent.change(screen.getByLabelText('Net liquid cash today'), { target: { value: '13000000' } })
+    expect(screen.getByText('Pay in cash · No loan')).toBeInTheDocument()
+    expect(cash.querySelector('[data-money]')).not.toHaveTextContent('$6,398,785')
+    expect(screen.queryByText(/Compared with 15 years/)).toBeNull()
+    expect(writes).toHaveLength(0)
+  })
   it('requests a review only on click and shows the reply to that question', async () => {
     const writes = mockPayoff()
     render(<Apartment />)

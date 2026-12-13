@@ -12,7 +12,7 @@ import { readFinance } from './use-plan'
 
 type Message = { id: string; reply_to?: string; role: string; content: string; status: string }
 const question =
-  'Review our October 2027 WEST payoff. Give us one recommendation. If borrowing, show the MXN amount, term and monthly payment. Use our latest wealth, GBM performance and the latest Banxico rates. What could change your answer, and what should we do next?'
+  'Review our October 2027 WEST payoff. Predict our cash after costs and how much we can put toward WEST without relying on future gains. Give us one recommendation. If borrowing, show the MXN amount, term and monthly payment. Use our latest wealth, GBM performance and the latest Banxico rates. What could change your answer, and what should we do next?'
 
 export function PayoffReview({ disabled }: { disabled: boolean }) {
   const [pending, setPending] = useState(false)
