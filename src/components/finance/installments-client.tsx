@@ -13,7 +13,7 @@ import { StatusPill } from '@/components/ui/status-pill'
 import { OwnerAvatar } from '@/components/ui/owner-avatar'
 import { cn } from '@/lib/utils'
 import type { FinanceInstallment, FinanceCategory, FinanceIncomeSource, FinanceRecurringIncome } from '@/lib/finance-types'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import * as charts from '@/components/ui/chart-primitives'
 import { DEFAULT_CATEGORIES } from '@/lib/finance-utils'
 import { OWNERS, getOwnerName, getOwnerColor } from '@/lib/owners'
 import { Page, PageHeader } from '@/components/ui/page'
@@ -59,6 +59,8 @@ type IncomeRow = Pick<FinanceRecurringIncome, 'amount' | 'recurrence' | 'active'
   monthly_mxn?: number | null
 }
 import { monthlyAverage } from '@/lib/recurring-dates'
+
+const { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } = charts
 
 /**
  * Monthly income for the MSI warning: salaries live in finance_recurring_income,

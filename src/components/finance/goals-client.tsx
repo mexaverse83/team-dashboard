@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 import { motion, AnimatePresence } from 'framer-motion'
 import type { FinanceGoal } from '@/lib/finance-types'
 import { OWNERS, getOwnerName, getOwnerColor, ownersEqual } from '@/lib/owners'
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, BarChart, Bar } from 'recharts'
+import * as charts from '@/components/ui/chart-primitives'
 import type { FinanceMonthlySavings } from '@/lib/finance-types'
 
 import { parseLocalDateKey } from '@/lib/transaction-entry'
@@ -25,6 +25,8 @@ import { goalPaceTarget, isCryptoGoal, isGoalOverdue, monthlyNeeded, monthsRemai
 import { mexicoCityDateParts } from '@/lib/dates'
 import { formatCompact, formatMoney } from '@/lib/format'
 import { cryptoQuantities } from '@/lib/summary/crypto'
+
+const { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, BarChart, Bar } = charts
 
 function vehicleForHorizon(months: number): string {
   if (months <= 6) return 'CETES 28 días / Hey Banco'

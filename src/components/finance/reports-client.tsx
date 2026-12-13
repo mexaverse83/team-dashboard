@@ -3,10 +3,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { AlertTriangle, ArrowRight, Building2, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react'
-import {
-  LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  AreaChart, Area, BarChart, Bar,
-} from 'recharts'
+import * as charts from '@/components/ui/chart-primitives'
 import { supabase } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/supabase-fetch-all'
 import { OWNERS, ownersEqual } from '@/lib/owners'
@@ -35,6 +32,11 @@ import { ownerColor } from '@/lib/owners'
 import type { Tone } from '@/lib/budget-tone'
 import type { FinanceCategory } from '@/lib/finance-types'
 import { DEFAULT_CATEGORIES } from '@/lib/finance-utils'
+
+const {
+  LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
+  AreaChart, Area, BarChart, Bar,
+} = charts
 
 // Reports (UX-10, VIS-14, F15, perf-08): every number answers "for which
 // period?". Default is the last full month; the trend charts show the 12

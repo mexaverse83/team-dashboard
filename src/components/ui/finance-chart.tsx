@@ -4,9 +4,11 @@
 // draws each series' real stroke and dash, and a figure wrapper that gives
 // every chart a text alternative. Props/tokens live in src/lib/chart-theme.ts.
 import * as React from 'react'
-import { CartesianGrid } from 'recharts'
+import * as charts from '@/components/ui/chart-primitives'
 import { cn } from '@/lib/utils'
 import { chartGridProps } from '@/lib/chart-theme'
+
+const { CartesianGrid } = charts
 
 export {
   CHART,
