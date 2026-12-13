@@ -170,11 +170,30 @@ export async function buildSummary(
     }
   }
 
-  const expenses = txRows.filter(t => t.type === 'expense')
-  const incomeRows = txRows.filter(t => t.type === 'income')
-  const periodExpenses = expenses.filter(t => t.transaction_date >= startStr)
-  const historyExpenses = expenses.filter(t => t.transaction_date >= spendHistoryStart && t.transaction_date < monthStart)
-  const monthExpensesAll = expenses.filter(t => t.transaction_date >= monthStart)
+  const expenses: TxRow[] = []
+  const incomeRows: TxRow[] = []
+  const historyExpenses: TxRow[] = []
+  const monthExpensesAll: TxRow[] = []
+  const catSpend: Record<string, number> = {}
+  const byMonth: Record<string, number> = {}
+  let totalSpend = 0
+  for (const t of txRows) {
+    if (t.type === 'income') incomeRows.push(t)
+    if (t.type !== 'expense') continue
+    expenses.push(t)
+    if (t.transaction_date >= monthStart) monthExpensesAll.push(t)
+    else if (t.transaction_date >= spendHistoryStart) historyExpenses.push(t)
+
+    if (t.transaction_date < startStr) continue
+    const category = t.category_id || 'uncategorized'
+    const key = t.transaction_date.slice(0, 7)
+    const amount = txAmount(t)
+    catSpend[category] = (catSpend[category] || 0) + amount
+    byMonth[key] = (byMonth[key] || 0) + amount
+    totalSpend += amount
+  }
+  const spendHistory = savingsCategoryIds.size ? historyExpenses.filter(t => !isSavingsMove(t)) : historyExpenses
+  const budgetedCategoryIds = new Set(budgetByCategory.keys())
   const monthExpenses = monthExpensesAll.filter(t => !isSavingsMove(t))
   const movedToSavings = Math.round(monthExpensesAll.filter(isSavingsMove).reduce((s, t) => s + txAmount(t), 0))
   const monthIncomeRows = incomeRows.filter(t => t.transaction_date >= monthStart)
@@ -203,9 +222,6 @@ export async function buildSummary(
   const totalMonthlyIncome = incomeBaseline.effectiveMonthly
 
   // ── Spending over the requested period ────────────────────────────────
-  const catSpend: Record<string, number> = {}
-  for (const t of periodExpenses) catSpend[t.category_id || 'uncategorized'] = (catSpend[t.category_id || 'uncategorized'] || 0) + txAmount(t)
-  const totalSpend = periodExpenses.reduce((s, t) => s + txAmount(t), 0)
   const monthlyAvgSpend = Math.round(totalSpend / months)
   const spendByCategory = Object.entries(catSpend).map(([catId, total]) => {
     const cat = catMap.get(catId)
@@ -218,8 +234,6 @@ export async function buildSummary(
       pct_of_income: totalMonthlyIncome > 0 ? Math.round((total / months) / totalMonthlyIncome * 100) : 0,
     }
   }).sort((a, b) => b.total - a.total)
-  const byMonth: Record<string, number> = {}
-  for (const t of periodExpenses) byMonth[t.transaction_date.slice(0, 7)] = (byMonth[t.transaction_date.slice(0, 7)] || 0) + txAmount(t)
   const spendByMonth = Object.entries(byMonth).sort().map(([m, total]) => ({ month: m, total: Math.round(total) }))
 
   const budgetCategories = activeBudgets.map(b => {
@@ -262,14 +276,15 @@ export async function buildSummary(
   const daysInMonth = daysInMonthOf(mx.year, mx.month)
   const budgetVsActual = buildBudgetVsActual({
     budgets: activeBudgets.filter(b => !savingsCategoryIds.has(b.category_id)),
-    catMap, currentMonthTxs: monthExpenses, historyTxs: historyExpenses.filter(t => !isSavingsMove(t)),
+    catMap, currentMonthTxs: monthExpenses, historyTxs: spendHistory,
     cycleHistoryTxs: cycleHistory, month, dayOfMonth, daysInMonth,
   })
 
   const fertilityPaid = fertilityRows.map(t => ({ date: t.transaction_date, amount: txAmount(t) }))
   const taggedBabyIds = new Set(babyRows.map(t => t.id))
+  const babyStart = `${addMonthsKey(BABY_PLAN.startMonth, -1)}-01`
   const babyCandidates = expenses.filter(t =>
-    t.transaction_date >= `${addMonthsKey(BABY_PLAN.startMonth, -1)}-01`
+    t.transaction_date >= babyStart
     && !taggedBabyIds.has(t.id)
     && !(t.tags || []).includes(BABY_PLAN_TAG)
     && looksLikeBabySpend(t.merchant, t.category_id ? catMap.get(t.category_id)?.name : null))
@@ -285,14 +300,14 @@ export async function buildSummary(
   const spendProjection = projectMonthSpend({
     budgetVsActual,
     currentMonthTxs: monthExpenses,
-    historyTxs: historyExpenses.filter(t => !isSavingsMove(t)),
-    budgetedCategoryIds: new Set(activeBudgets.map(b => b.category_id)),
+    historyTxs: spendHistory,
+    budgetedCategoryIds,
     month, dayOfMonth, daysInMonth, treatmentDue, babyDue,
   })
   const unbudgeted = unbudgetedRoutine({
-    historyTxs: historyExpenses.filter(t => !isSavingsMove(t)),
+    historyTxs: spendHistory,
     currentMonthTxs: monthExpenses,
-    budgetedCategoryIds: new Set(activeBudgets.map(b => b.category_id)),
+    budgetedCategoryIds,
     isEveryday: id => !!id && CONTROLLABLE.has(catMap.get(id)?.name || ''),
     month,
     today,
@@ -413,6 +428,20 @@ export async function buildSummary(
       : null,
   })
 
+  // The paged read is newest date first, with id (not creation time) as
+  // tiebreaker. Keep the whole cutoff day for the final stable time sort.
+  function recentFor(owner?: string) {
+    const limit = 5
+    const candidates: TxRow[] = []
+    for (const t of txRows) {
+      if (candidates.length >= limit && t.transaction_date < candidates[limit - 1].transaction_date) break
+      if (t.transaction_date > today || (t.type !== 'expense' && t.type !== 'income')) continue
+      if (isSavingsMove(t) || (owner && !ownersEqual(t.owner, owner))) continue
+      candidates.push(t)
+    }
+    return buildRecentTransactions(candidates, catMap, today, limit)
+  }
+
   const fertilityPlan = buildFertilityPlan({
     paidTxs: fertilityPaid, asOf, month,
     goalMonthlyNeeded: goalsBuild.total_monthly_needed, discretionary, wantsBudgets,
@@ -494,10 +523,8 @@ export async function buildSummary(
     crypto: cryptoSummary,
     variable: buildVariable(budgetVsActual, { today, dayOfWeek: mx.dayOfWeek, daysInMonth, dayOfMonth }),
     owner_spend: buildOwnerSpend(monthExpenses, today),
-    recent_transactions: buildRecentTransactions(txRows.filter(t => !isSavingsMove(t)), catMap, today),
-    recent_by_owner: Object.fromEntries(OWNERS.map(owner => [
-      owner, buildRecentTransactions(txRows.filter(t => ownersEqual(t.owner, owner) && !isSavingsMove(t)), catMap, today),
-    ])),
+    recent_transactions: recentFor(),
+    recent_by_owner: Object.fromEntries(OWNERS.map(owner => [owner, recentFor(owner)])),
     upcoming,
     west_plan: westPlan,
     staleness: {

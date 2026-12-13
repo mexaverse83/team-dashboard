@@ -65,20 +65,32 @@ export function buildBudgetVsActual({
   dayOfMonth: number
   daysInMonth: number
 }): BudgetVsActualRow[] {
-  const spentBy: Record<string, number> = {}
-  for (const t of currentMonthTxs) {
-    const key = t.category_id || 'uncategorized'
-    spentBy[key] = (spentBy[key] || 0) + txAmount(t)
+  const currentByCategory = new Map<string, TxRow[]>()
+  const cycles = new Map<string, TxRow[]>()
+  for (const b of budgets) {
+    currentByCategory.set(b.category_id, [])
+    const cycle = catMap.get(b.category_id)?.billing_cycle || 'monthly'
+    if (CYCLE_MONTHS[cycle as keyof typeof CYCLE_MONTHS] > 1) cycles.set(b.category_id, [])
   }
+  for (const t of cycleHistoryTxs) cycles.get(t.category_id || '')?.push(t)
   const historyBy: Record<string, Record<string, number>> = {}
   for (const t of historyTxs) {
+    cycles.get(t.category_id || '')?.push(t)
     const m = (t.transaction_date || '').slice(0, 7)
     if (!m) continue
     const key = t.category_id || 'uncategorized'
     historyBy[key] = historyBy[key] || {}
     historyBy[key][m] = (historyBy[key][m] || 0) + txAmount(t)
   }
-  const windowRows = [...cycleHistoryTxs, ...historyTxs, ...currentMonthTxs]
+  // Preserve the cycle summation order, including for fractional amounts.
+  const spentBy: Record<string, number> = {}
+  for (const t of currentMonthTxs) {
+    const key = t.category_id || 'uncategorized'
+    spentBy[key] = (spentBy[key] || 0) + txAmount(t)
+    if (t.category_id == null) continue
+    currentByCategory.get(t.category_id)?.push(t)
+    cycles.get(t.category_id)?.push(t)
+  }
 
   return budgets.map(b => {
     const cat = catMap.get(b.category_id)
@@ -89,7 +101,7 @@ export function buildBudgetVsActual({
     const spent = spentBy[b.category_id] || 0
     const monthlyBudget = b.amount || 0
     const effectiveBudget = isNonMonthly ? monthlyBudget * cycleMonths : monthlyBudget
-    const windowSpent = isNonMonthly ? cycleWindowSpend(windowRows, b.category_id, month, billingCycle) : spent
+    const windowSpent = isNonMonthly ? cycleWindowSpend(cycles.get(b.category_id) ?? [], b.category_id, month, billingCycle) : spent
     const pctUsed = effectiveBudget > 0 ? Math.round(windowSpent / effectiveBudget * 100) : 0
 
     let dailyPace = 0
@@ -109,7 +121,7 @@ export function buildBudgetVsActual({
     // Plan-driven one-offs (a 'baby' purchase, fertility) and the processor's
     // once-a-month rows land once: carry them at actuals like a lump, never
     // trend them, the same rule unbudgeted spending already follows.
-    const categoryTxs = currentMonthTxs.filter(t => t.category_id === b.category_id)
+    const categoryTxs = currentByCategory.get(b.category_id) ?? []
     const untrendedSpent = categoryTxs.filter(t => hasTag(t, ...UNTRENDED_TAGS)).reduce((sum, t) => sum + txAmount(t), 0)
     const projection = projectCategoryMonthEnd({
       spent,
