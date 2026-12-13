@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { dispatchFinanceEvent, FINANCE_EVENTS, onFinanceEvent } from '@/lib/finance-events'
 

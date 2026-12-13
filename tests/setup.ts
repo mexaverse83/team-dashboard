@@ -1,5 +1,7 @@
-import '@testing-library/jest-dom/vitest'
 import { vi } from 'vitest'
+
+// Node workers only need the shared mocks. Respect file-level jsdom opt-ins.
+if (typeof document !== 'undefined') await import('@testing-library/jest-dom/vitest')
 
 // Mock framer-motion globally (PageTransition wraps all pages)
 // NOTE: cannot use JSX in .ts file, cannot use Proxy (vitest hangs)
