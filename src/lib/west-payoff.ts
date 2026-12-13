@@ -2,7 +2,7 @@
 // independent events. The developer still owns the contractual delivery date.
 import { archivedRates, type MortgageRates } from './mortgage-rates.ts'
 import type { NetWorthSnapshotRow } from './net-worth-rows'
-import type { WestProjection } from './server/west'
+import type { DecisionSnapshot } from './family-decision'
 import { paymentFactor, simulateFamily, validOverrides, type HouseholdBase, type Overrides } from './family-decision.ts'
 
 export const payoffMonth = '2027-10'
@@ -63,7 +63,7 @@ export function currentPayoffInputs(asOf: string, saved?: PayoffRecord) {
 }
 
 export function payoffMarket(
-  west: WestProjection,
+  west: Pick<DecisionSnapshot['west'], 'as_of' | 'assumptions' | 'behavioral'>,
   history?: { snapshots?: NetWorthSnapshotRow[] } | null,
   rates?: MortgageRates | null,
 ) {

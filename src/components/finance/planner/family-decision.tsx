@@ -6,26 +6,21 @@ import { ArrowUpRight, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader } from '@/components/ui/card'
 import { Page, PageHeader } from '@/components/ui/page'
-import { useFinanceData } from '@/hooks/use-finance-data'
 import { mexicoCityToday } from '@/lib/dates'
 import { formatDateShort, formatMoney } from '@/lib/format'
 import {
   benchmark,
   compareFamily,
   decisionId,
-  householdBase,
   mexicoSources,
   stagedFamily,
   validOverrides,
   type Field,
   type HouseholdBase,
   type Overrides,
-  type RetirementBalances,
 } from '@/lib/family-decision'
-import type { WestProjection } from '@/lib/server/west'
-import type { SummaryResponse } from '@/lib/summary/types'
 import { useRefreshReport } from '../command-center/use-refresh-report'
-import { readFinance, usePlan, type Planner } from './use-plan'
+import { useDecisionInputs, usePlan, type Planner } from './use-plan'
 
 const date = (key?: string | null) => (key ? formatDateShort(key.slice(0, 10), { withYear: true }) : 'unconfirmed')
 const money = (n: number) => <span data-money>{formatMoney(n)}</span>
@@ -101,13 +96,11 @@ const groups: { title: string; hint: string; fields: Partial<Record<Field, strin
 ]
 
 export function FamilyDecision() {
-  const summary = useFinanceData('family:summary', readFinance<SummaryResponse>('summary?months=3'))
-  const west = useFinanceData('family:west', readFinance<WestProjection>('investments/west-projection'))
-  const retirement = useFinanceData('family:retirement', readFinance<RetirementBalances>('retirement'))
+  const inputs = useDecisionInputs()
   const plan = usePlan()
-  const queries = [summary, west, retirement, plan.query]
+  const queries = [inputs, plan.query]
   useRefreshReport(queries)
-  const base = summary.data && west.data && retirement.data && householdBase(summary.data, west.data, retirement.data)
+  const base = inputs.data?.base
   return (
     <Page className="max-w-5xl gap-4">
       <PageHeader title="Family decisions" description="Education · Retirement · Alternative delivery scenario · MXN" />

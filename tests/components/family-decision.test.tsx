@@ -1,3 +1,6 @@
+import { householdBase } from '@/lib/family-decision'
+import type { SummaryResponse } from '@/lib/summary/types'
+import type { WestProjection } from '@/lib/server/west'
 import { Apartment } from '@/components/finance/planner/apartment'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -34,13 +37,41 @@ const responses = {
   },
 }
 afterEach(() => vi.unstubAllGlobals())
+
+function inputs() {
+  const west = {
+    ...responses['west-projection'],
+    monthly_projection: Array.from({ length: 13 }, (_, i) => ({ paid: 1200000 + i * 25000 })),
+  }
+  return {
+    base: householdBase(responses.summary as unknown as SummaryResponse, west as unknown as WestProjection, responses.retirement),
+    west,
+  }
+}
+
+it.each([Apartment, FamilyDecision])('retries one household request and does not refetch the three full reports', async Page => {
+  let attempts = 0
+  const requests: string[] = []
+  vi.stubGlobal('fetch', async (url: string) => {
+    requests.push(url)
+    if (url.endsWith('/decision-inputs')) return ++attempts === 1 ? new Response(null, { status: 503 }) : Response.json(inputs())
+    if (url.endsWith('/planner')) return Response.json(responses.planner)
+    return new Response(null, { status: 503 })
+  })
+  render(<Page />)
+  fireEvent.click(await screen.findByText('Retry'))
+  expect(await screen.findByText(Page === Apartment ? 'Save October plan' : 'Try this split')).toBeInTheDocument()
+  expect(attempts).toBe(2)
+  expect(requests.some(url => /summary|west-projection|retirement/.test(url))).toBe(false)
+})
+
 describe('Family decisions', () => {
   it('keeps the preview local until saving, preserves other entries and shares only overrides', async () => {
     const writes: unknown[] = []
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
       if (init.method === 'PUT') writes.push(JSON.parse(String(init.body)))
-      const key = url.split('?')[0].split('/').pop() as keyof typeof responses
-      return Response.json(responses[key])
+      const key = url.split('?')[0].split('/').pop()
+      return Response.json(key === 'decision-inputs' ? inputs() : responses[key as keyof typeof responses])
     })
     render(<FamilyDecision />)
     fireEvent.click(await screen.findByText('Try this split'))
@@ -77,11 +108,7 @@ describe('Apartment decisions', () => {
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
       const key = url.split('?')[0].split('/').pop()
       if (init.method === 'PUT' || init.method === 'POST') writes.push(JSON.parse(String(init.body)))
-      if (key === 'west-projection')
-        return Response.json({
-          ...responses[key],
-          monthly_projection: Array.from({ length: 13 }, (_, i) => ({ paid: 1200000 + i * 25000 })),
-        })
+      if (key === 'decision-inputs') return Response.json(inputs())
       if (key === 'wolff-chat')
         return Response.json(
           init.method === 'POST'
