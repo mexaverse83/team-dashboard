@@ -27,7 +27,7 @@ export function peekQuickAddData(): QuickAddData | null {
   return cache
 }
 
-async function loadRules(): Promise<FinanceRule[]> {
+async function fetchRules(): Promise<FinanceRule[]> {
   try {
     const res = await fetch('/api/finance/rules')
     if (!res.ok) return []
@@ -38,12 +38,22 @@ async function loadRules(): Promise<FinanceRule[]> {
   }
 }
 
+let rulesRequest: Promise<FinanceRule[]> | null = null
+
+/** Pages with their own history can fetch rules alongside the ledger. */
+export function loadQuickAddRules({ force = false } = {}): Promise<FinanceRule[]> {
+  if (rulesRequest) return rulesRequest
+  if (!force && cache?.rulesLoaded && Date.now() - cache.loadedAt < STALE_MS) return Promise.resolve(cache.rules)
+  rulesRequest = fetchRules().finally(() => { rulesRequest = null })
+  return rulesRequest
+}
+
 export function loadQuickAddData({ force = false }: { force?: boolean } = {}): Promise<QuickAddData> {
   if (inflight) return inflight
   if (!force && cache && cache.categories.length > 0 && Date.now() - cache.loadedAt < STALE_MS) {
     if (cache.rulesLoaded) return Promise.resolve(cache)
     // Primed by a page: only the rules are missing.
-    inflight = loadRules()
+    inflight = loadQuickAddRules({ force })
       .then(rules => { cache = { ...cache!, rules, rulesLoaded: true }; return cache })
       .finally(() => { inflight = null })
     return inflight
@@ -56,7 +66,7 @@ export function loadQuickAddData({ force = false }: { force?: boolean } = {}): P
         fetchAllRows<QuickAddHistoryRow>((from, to) => supabase.from('finance_transactions').select(HISTORY_COLUMNS)
           .gte('transaction_date', since).order('transaction_date', { ascending: false }).order('id').range(from, to), 1000, 5000, true)
           .catch(() => cache?.history ?? []),
-        loadRules(),
+        loadQuickAddRules({ force }),
       ])
       const categories = catRes.data && catRes.data.length > 0 ? catRes.data as FinanceCategory[] : (cache?.categories?.length ? cache.categories : DEFAULT_CATEGORIES)
       cache = { categories, rules, history, loadedAt: Date.now(), rulesLoaded: true }
@@ -91,4 +101,5 @@ export function rememberSavedTransaction(row: QuickAddHistoryRow): void {
 export function resetQuickAddDataForTests(): void {
   cache = null
   inflight = null
+  rulesRequest = null
 }

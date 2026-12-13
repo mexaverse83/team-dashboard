@@ -20,7 +20,7 @@ import { isCardPayment } from '@/lib/transaction-import'
 import type { FinanceCategory, FinanceTransaction } from '@/lib/finance-types'
 import type { FinanceRule } from '@/lib/finance-rules'
 import { openQuickAdd } from '@/components/finance/quick-add/quick-add-host'
-import { loadQuickAddData, primeQuickAddData } from '@/components/finance/quick-add/quick-add-data'
+import { loadQuickAddRules, primeQuickAddData } from '@/components/finance/quick-add/quick-add-data'
 import { TransactionList } from '@/components/finance/transactions/transaction-list'
 import { TransactionFilters, EMPTY_FILTERS, type TransactionFilterState } from '@/components/finance/transactions/transaction-filters'
 import { ImportDialog } from '@/components/finance/transactions/import-dialog'
@@ -82,15 +82,18 @@ export default function TransactionsClient() {
   }
 
   // Full ledger (strict paging, id tiebreaker) — the list, search and the statement card need all of it.
-  const fetchAll = useCallback(async (): Promise<void> => {
+  const fetchAll = useCallback(async (initialCategories?: Promise<FinanceCategory[]>): Promise<void> => {
     // A save or delete that lands mid-fetch must not be lost: run once more afterwards.
     if (refreshInFlight.current) { refreshQueued.current = true; return }
     refreshInFlight.current = true
     do {
       refreshQueued.current = false
       try {
+        // A queued refresh after a mutation needs a fresh category snapshot.
+        const categories = initialCategories?.catch(fetchCategories) ?? fetchCategories()
+        initialCategories = undefined
         const [cats, rows] = await Promise.all([
-          fetchCategories(),
+          categories,
           fetchAllRows<FinanceTransaction>((from, to) => transactionsQuery().range(from, to), 1000, 20000, true),
         ])
         fullLoaded.current = true
@@ -109,19 +112,26 @@ export default function TransactionsClient() {
   // First paint from the newest rows, then the rest in the background (MOB-08).
   useEffect(() => {
     let cancelled = false
-    ;(async () => {
+    queueMicrotask(async () => {
+      if (cancelled) return
+      const categories = fetchCategories()
+      const preview = Promise.all([categories, transactionsQuery().range(0, FIRST_PAINT_ROWS - 1)])
+      void fetchAll(categories)
+      // The preview and full ledger already prime categories and history.
+      void loadQuickAddRules().then(rules => {
+        if (cancelled) return
+        primeQuickAddData({ rules })
+        setRules(rules)
+      })
       try {
-        const [cats, first] = await Promise.all([fetchCategories(), transactionsQuery().range(0, FIRST_PAINT_ROWS - 1)])
+        const [cats, first] = await preview
         if (cancelled || first.error || fullLoaded.current) return
         applyData(cats, (first.data || []) as FinanceTransaction[])
         setLoading(false)
       } catch {
-        // fetchAll below reports errors.
+        // fetchAll reports errors.
       }
-    })()
-    // Skip the full scan if this mount is cancelled before initialization.
-    queueMicrotask(() => { if (!cancelled) void fetchAll() })
-    loadQuickAddData().then(d => { if (!cancelled) setRules(d.rules) }).catch(() => {})
+    })
     return () => { cancelled = true }
   }, [applyData, fetchAll])
 
