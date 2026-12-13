@@ -141,6 +141,18 @@ export function householdBase(s: SummaryResponse, w: WestProjection, r: Retireme
   }
   if (!validOverrides(defaults)) return null
   const payments = w.monthly_projection?.slice(1).map((row, i) => row.paid - w.monthly_projection[i].paid) ?? []
+  // The projection starts at today's paid balance. Only the summary knows
+  // whether this month's balloon has already posted.
+  const lumps = s.year_end_goal_plan?.known_lumps
+  const pendingBalloon =
+    Array.isArray(lumps) &&
+    lumps.some(
+      (row) =>
+        row?.month === w.as_of.slice(0, 7) &&
+        row.month === w.schedule.lump_sum_month &&
+        row.amount === w.schedule.lump_sum_amount &&
+        row.label === 'WEST balloon payment',
+    )
   return {
     asOf: w.as_of,
     delivery: w.delivery_date,
@@ -148,6 +160,9 @@ export function householdBase(s: SummaryResponse, w: WestProjection, r: Retireme
     dueNow,
     months,
     payments,
+    balloonMonth: w.schedule.lump_sum_month,
+    balloonAmount: w.schedule.lump_sum_amount,
+    pendingBalloon,
     reserveFloor: ef.target,
     recordedReserve: ef.current,
     reserveDate: ef.confirmed_at,
@@ -176,7 +191,7 @@ export function paymentFactor(rate: number, years: number) {
   return i === 0 ? 1 / (years * 12) : i / -Math.expm1(-years * 12 * Math.log1p(i))
 }
 
-export function simulateFamily(base: HouseholdBase, v: DecisionInputs) {
+export function simulateFamily(base: HouseholdBase, v: DecisionInputs, beforePayoff = 0) {
   if (!validOverrides(v) || v.discount > base.dueNow || v.loan > base.due || v.essentials > v.spending) return null
   const school = monthlySaving(v.schoolTarget, v.schoolBalance, v.schoolMonths, v.schoolReturn)
   const retirementTarget = v.retirementSpend * 12 * v.drawYears
@@ -193,14 +208,12 @@ export function simulateFamily(base: HouseholdBase, v: DecisionInputs) {
   // automatically summed accounts. Exclude partial current and closing months.
   const fullMonths = Math.max(0, base.months - 1)
   const saved = Math.floor(fullMonths * monthly + Math.min(fullMonths, base.schoolDelay) * school)
-  const floor = Math.max(base.reserveFloor, (v.essentials + v.extraMonthly) * v.reserveMonths)
-  const cashNow = v.liquid - v.babyBills - v.closing - v.furniture
+  const reserveFor = (payment: number) =>
+    Math.max(base.reserveFloor, (v.essentials + v.extraMonthly + payment) * v.reserveMonths)
+  const floor = reserveFor(0)
+  const cashNow = v.liquid - v.babyBills - v.closing - v.furniture - beforePayoff
   const available = cashNow + saved + v.otherAtDelivery
-  const protectedCash = (payment: number) =>
-    Math.max(
-      0,
-      Math.max(base.reserveFloor, (v.essentials + v.extraMonthly + payment) * v.reserveMonths) - v.separateReserve,
-    )
+  const protectedCash = (payment: number) => Math.max(0, reserveFor(payment) - v.separateReserve)
   const earlyMargin = cashNow - (base.dueNow - v.discount) - protectedCash(0)
   const cashMargin = available - base.due - protectedCash(0)
   const discountNeeded =
@@ -247,6 +260,9 @@ export function simulateFamily(base: HouseholdBase, v: DecisionInputs) {
       minimum,
       loan,
       payment,
+      // Size reserves with the same instalment as the loan inequality.
+      // Rounding each payment up first can overstate the required reserve.
+      reserve: reserveFor(loan ? loan * factor + v.insurance : 0),
       interest,
       cost,
       maxAffordable,

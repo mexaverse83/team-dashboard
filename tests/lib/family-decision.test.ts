@@ -289,3 +289,97 @@ describe('Monthly investment and mortgage updates', () => {
     expect(next.values).toMatchObject({ rate: 10.6, liquid: 5800000, retirementBudget: 6000 })
   })
 })
+
+describe('October cash forecast', () => {
+  const trialBudget = { retirementBudget: 5000, furniture: 0 }
+  const market = payoffMarket({
+    ...west,
+    assumptions: { ...west.assumptions, investment_return: 0.09, investment_return_basis: 'gbm-net' },
+    behavioral: {
+      ...west.behavioral,
+      monthly_net_savings_history: [1000, 70000, 91000, 120000, -80000].map((net, i) => ({
+        month: ['2026-08', '2026-09', '2026-10', '2026-11', '2026-12'][i],
+        net,
+        income: 200000,
+        expenses: 200000 - net,
+        lumps_excluded: 0,
+        windfall_excluded: 0,
+      })),
+    },
+  })
+  const inputs = { additional: 50000, closing: 100000, separateReserve: 50000, fee: 1.5, insurance: 1200 }
+  const record = { date: base.asOf, verified: false, inputs }
+  it('reconciles liquid funds, principal, opening fees and the reserve without spending projected gains', () => {
+    const q = westPayoff(base, trialBudget, record, market)!
+    if (q.phase !== 'planning') throw new Error('Expected planning')
+    const { plan, forecast } = q
+    const loan = plan.choice!
+    expect(q.verdict).toBe('borrow')
+    expect(forecast.withoutGrowth).toBe(5800000 + plan.saved + 50000 - 72000 - 100000)
+    expect(forecast.fee).toBeCloseTo(loan.loan * 0.015)
+    expect(forecast.heldBack).toBe(plan.reserve - 50000)
+    const invested = 5800000 - 72000 - 100000 - forecast.heldBack - forecast.fee
+    expect(forecast.growth).toBe(Math.floor(invested * (1.09 ** (9 / 12) - 1)))
+    expect(forecast.afterCosts).toBe(forecast.withoutGrowth + forecast.growth)
+    expect(forecast.forPrice).toBe(Math.floor(forecast.withoutGrowth - forecast.heldBack - forecast.fee))
+    expect(forecast.forPrice).toBeGreaterThanOrEqual(q.due - loan.loan)
+    expect(forecast.slowerPace).toBe(forecast.withoutGrowth - (91000 - 70000) * 9)
+    expect(loan.cost).toBe(Math.min(...plan.options.filter((o) => o.eligible).map((o) => o.cost)))
+    expect(westPayoff(base, trialBudget, record, { ...market, gbmNet: null })!.plan).toEqual(plan)
+  })
+  it('distinguishes the original budget from conditional savings and sends both to Mona', () => {
+    const q = westPayoff(base, {}, undefined, market)!
+    expect(q.unchanged!.afterCosts).toBeLessThan(q.forecast!.afterCosts)
+    const context = buildMonaFinancialContext({ summary, west, retirement, planner: { entries: [] } })
+    const synced = westPayoff(base, {}, undefined, payoffMarket(west))!
+    expect(context).toContain('"forecast":' + JSON.stringify(synced.forecast))
+    expect(context).toContain('"unchanged":' + JSON.stringify(synced.unchanged))
+  })
+  it('charges a future balloon against both cash and debt, keeping ordinary payments in spending', () => {
+    const payments = [...base.payments]
+    payments[1] += 90000
+    const q = westPayoff({ ...base, payments, balloonMonth: '2027-02', balloonAmount: 90000 }, trialBudget)!
+    const plain = westPayoff(base, trialBudget)!
+    expect(q.due).toBe(plain.due! - 90000)
+    expect(q.forecast!.withoutGrowth).toBe(plain.forecast!.withoutGrowth - 90000)
+    expect(q.plan!.choice).toEqual(plain.plan!.choice)
+    expect(westPayoff({ ...base, balloonMonth: '2027-10', balloonAmount: 90000 }, trialBudget)).toEqual(plain)
+  })
+  it('charges an unposted current balloon once and respects a written settlement figure', () => {
+    const target = { ...west, schedule: { ...west.schedule, lump_sum_month: '2026-12', lump_sum_amount: 90000 } }
+    const ledger = {
+      ...summary,
+      year_end_goal_plan: { known_lumps: [{ month: '2026-12', amount: 90000, label: 'WEST balloon payment' }] },
+    }
+    const pending = householdBase(ledger, target, retirement)!
+    const paid = householdBase(summary, target, retirement)!
+    const q = westPayoff(pending, trialBudget)!
+    const posted = westPayoff(paid, trialBudget)!
+    expect(q.pendingNow).toBe(90000)
+    expect(q.due).toBe(posted.due! - 90000)
+    expect(q.forecast!.withoutGrowth).toBe(posted.forecast!.withoutGrowth - 90000)
+    const offer = { ...record, inputs: { payoff: 7000000 } }
+    expect(westPayoff(pending, trialBudget, offer)!.due).toBe(7000000)
+  })
+  it('checks the lowest-cost fitting term before increasing an optional retirement transfer', () => {
+    const q = westPayoff(base)!
+    if (q.phase !== 'planning') throw new Error('Expected planning')
+    const lean = westPayoff(base, { retirementBudget: 0, furniture: 0 })!
+    expect(q.plan.choice!.years).toBe(lean.plan!.choice!.years)
+    const longer = q.plan.options.find((o) => o.years === q.comparison!.years)!
+    expect(q.comparison!.savedCost).toBe(longer.cost - q.plan.choice!.cost)
+    expect(q.comparison!.extraMonthly).toBe(q.plan.choice!.payment - longer.payment)
+    expect(q.plan.retirement).toBeGreaterThan(0)
+    const more = westPayoff(base, { retirementBudget: q.plan.retirement + 1, furniture: 0 })!
+    expect(more.plan!.choice?.years).not.toBe(q.plan.choice!.years)
+  })
+  it('respects manual redemption values, the decision month and unfunded costs', () => {
+    const manual = { ...record, inputs: { liquid: 40000 } }
+    const q = westPayoff(base, trialBudget, manual, market)!
+    expect(q.forecast!.growth).toBe(0)
+    expect(q.verdict).toBe('wait')
+    const decision = westPayoff({ ...base, asOf: '2027-10-01' }, {}, undefined, market)!
+    expect(decision.forecast).toMatchObject({ growth: 0, slowerPace: null, afterCosts: 5800000 - 72000 - 700000 })
+    expect(decision.verdict).toBe('wait')
+  })
+})

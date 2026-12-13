@@ -111,16 +111,26 @@ function ApartmentDay() {
 }
 
 function Recommendation({ result: q }: { result: PayoffPlan }) {
-  const { plan: p, values: v } = q
+  const { plan: p, values: v, forecast: cash } = q
   const choice = p.choice
   const forecast = q.phase === 'planning'
   const blocked = q.verdict === 'wait'
   return (
     <Card className="overflow-hidden" padding="none">
       <div className="grid lg:grid-cols-[1.3fr_1fr]">
-        <div className="space-y-3 p-5 sm:p-6" aria-live="polite">
+        <div className="border-b border-border bg-surface-2 p-5 sm:p-6 lg:col-start-2 lg:border-b-0 lg:border-l lg:pb-4">
+          <p className="text-sm font-medium">{forecast ? 'Projected October cash' : 'October cash'}</p>
+          <p className="num-metric mt-1 text-3xl font-semibold">{money(cash.afterCosts)}</p>
+          <p className="mt-1 text-sm leading-5 text-fg-secondary">
+            {q.adjusted ? 'Under the proposed budget. ' : 'After budgeted costs. '}
+            {cash.growth > 0 && <>Includes {money(cash.growth)} if GBM’s net rate holds. </>}
+            {q.unchanged && <>Unchanged budget · {money(q.unchanged.afterCosts)}. </>}
+            Before reserves{q.entered.closing == null ? ', closing costs' : ''} and lender fees.
+          </p>
+        </div>
+        <div className="space-y-3 p-5 sm:p-6 lg:col-start-1 lg:row-span-2 lg:row-start-1" aria-live="polite">
           <p className="text-sm font-semibold text-primary">
-            {forecast ? 'Planning recommendation' : 'October decision'} · {date(q.asOf)}
+            {forecast ? 'Mona’s October plan' : 'October decision'} · {date(q.asOf)}
           </p>
           <h2 className="text-[1.65rem] font-semibold leading-tight tracking-tight sm:text-3xl">
             {blocked ? (
@@ -135,20 +145,40 @@ function Recommendation({ result: q }: { result: PayoffPlan }) {
           </h2>
           {blocked ? (
             <p className="text-sm leading-6">
-              {p.action === 'wait'
-                ? 'The current plan fails the cash or monthly budget check. Request revised terms before signing.'
-                : 'Confirm the written figures and protections below before releasing cash or signing a mortgage.'}
+              {p.action !== 'wait' ? (
+                'Confirm the written figures and protections below before releasing cash or signing a mortgage.'
+              ) : p.reason === 'bridge' ? (
+                'Keep cash accessible for bills due before payoff. Renegotiate the payment schedule before signing.'
+              ) : p.reason === 'monthly-gap' ? (
+                <>
+                  Free up {money(p.buffer - p.stressLeft)} per month to protect the family budget even before taking on
+                  debt.
+                </>
+              ) : (
+                <>
+                  All cash would leave a {money(-p.cashMargin)} gap. No eligible loan protects both the reserve and
+                  monthly budget. Request revised terms before signing.
+                </>
+              )}
             </p>
           ) : choice ? (
             <p className="leading-6">
               Use {money(p.cashTowardPrice)} of your own money. A <strong>{choice.years}-year</strong> fixed loan costs{' '}
               <strong>{money(choice.payment)} a month</strong>. Paying entirely in cash would leave you{' '}
-              {money(-p.cashMargin)} short of your reserve.
+              {money(-p.cashMargin)} short of your reserve. At {formatPct(v.rate, { decimals: 2 })}, expect{' '}
+              {money(choice.cost)} in interest and charges.
+              {!q.term && ' This is the lowest-cost term that fits.'}
             </p>
           ) : (
             <p>
               You can cover the full price, protect your reserve and still have {money(p.cashMargin)} left. Avoid the
               financing costs.
+            </p>
+          )}
+          {q.comparison && !blocked && (
+            <p className="text-sm leading-6">
+              Compared with {q.comparison.years} years, paying {money(q.comparison.extraMonthly)} more per month saves{' '}
+              {money(q.comparison.savedCost)} over the loan.
             </p>
           )}
           {q.adjusted && (
@@ -157,7 +187,7 @@ function Recommendation({ result: q }: { result: PayoffPlan }) {
               {p.furniture < q.plannedFurniture && <>Defer {money(q.plannedFurniture - p.furniture)} of furnishing. </>}
               {p.retirement < q.plannedRetirement && (
                 <>
-                  Limit extra retirement saving to {money(p.retirement)} a month,{' '}
+                  Budget {money(p.retirement)} a month for extra retirement saving,{' '}
                   {money(q.plannedRetirement - p.retirement)} below the example target.{' '}
                 </>
               )}
@@ -169,13 +199,41 @@ function Recommendation({ result: q }: { result: PayoffPlan }) {
               ? 'Planning estimate. Confirm the payoff, costs and available cash in October.'
               : 'Recheck these figures on the day you pay.'}
           </p>
+          {q.pendingNow > 0 && (
+            <p className="text-sm text-warning">
+              Check the {money(q.pendingNow)} WEST payment this month. We count it as pending and deduct it from both
+              cash and debt.
+            </p>
+          )}
         </div>
-        <div className="flex flex-col justify-center gap-4 border-t border-border bg-surface-2 p-5 sm:p-6 lg:border-l lg:border-t-0">
-          <div>
-            <p className="text-sm text-fg-secondary">{forecast ? 'Expected October balance' : 'October balance'}</p>
-            <p className="num-metric mt-1 text-3xl font-semibold">{money(q.due)}</p>
+        <div className="space-y-4 border-t border-border bg-surface-2 p-5 sm:p-6 lg:border-l lg:border-t-0 lg:pt-0">
+          <div className="space-y-2 border-t border-border pt-3 text-sm">
+            {cash.growth > 0 && (
+              <div className="flex justify-between gap-2">
+                <span>Cash without future gains</span>
+                {money(cash.withoutGrowth)}
+              </div>
+            )}
+            <div className="flex justify-between gap-2">
+              <span>Set aside for reserve</span>
+              {money(-cash.heldBack)}
+            </div>
+            {cash.fee > 0 && (
+              <div className="flex justify-between gap-2">
+                <span>Loan opening fee</span>
+                {money(-cash.fee)}
+              </div>
+            )}
+            <div className="flex justify-between gap-2 font-semibold">
+              <span>{cash.forPrice < 0 ? 'Shortfall before purchase' : 'Available for WEST'}</span>
+              {money(cash.forPrice)}
+            </div>
+            <div className="flex justify-between gap-2">
+              <span>Owed in October</span>
+              {money(q.due)}
+            </div>
           </div>
-          {p.action !== 'wait' && (
+          {!blocked && (
             <>
               <div className="flex h-3 overflow-hidden rounded-full bg-primary" aria-hidden>
                 <div className="h-full bg-positive" style={{ width: (100 * p.cashTowardPrice) / q.due + '%' }} />
@@ -211,6 +269,12 @@ function Recommendation({ result: q }: { result: PayoffPlan }) {
               <span>With income down {formatPct(v.stress)}</span>
               {money(p.stressLeft)}
             </div>
+            {choice && !blocked && (
+              <p className="text-xs leading-5 text-fg-secondary">
+                That leaves {money(p.stressLeft - p.buffer)} above your monthly buffer. Recalculate with written costs
+                before committing.
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -243,6 +307,12 @@ function Breakdown({ result: q, base }: { result: PayoffPlan; base: HouseholdBas
           <span>Saving over {q.fullMonths} full months</span>
           {money(p.saved)}
         </div>
+        {q.balloon > 0 && (
+          <div className="plan-row">
+            <span>WEST balloon paid from cash</span>
+            {money(-q.balloon)}
+          </div>
+        )}
         {v.otherAtDelivery > 0 && (
           <div className="plan-row">
             <span>Extra funds by October</span>
@@ -254,9 +324,28 @@ function Breakdown({ result: q, base }: { result: PayoffPlan; base: HouseholdBas
           {money(-v.babyBills - v.closing - p.furniture)}
         </div>
         <div className="plan-row font-semibold">
-          <span>Before reserve and loan fees</span>
+          <span>Before gains, reserve and loan fees</span>
           {money(p.available)}
         </div>
+        {q.fullMonths > 0 && (
+          <p className="mt-3 text-sm leading-6 text-fg-secondary">
+            {q.values.monthlyNet === base.defaults.monthlyNet && q.values.spending === base.defaults.spending ? (
+              <>
+                Uses the lower of budget room and typical net savings over {base.monthsOfHistory} complete{' '}
+                {base.monthsOfHistory === 1 ? 'month' : 'months'}.
+              </>
+            ) : (
+              'Uses your adjusted income and spending.'
+            )}{' '}
+            {base.monthsOfHistory < 3 && 'Limited history makes this estimate less certain. '}
+            {q.forecast.slowerPace != null && q.market?.lowestNet != null && (
+              <>
+                If every month matched your lowest recent surplus of {money(q.market.lowestNet)}, you’d have{' '}
+                {money(q.forecast.slowerPace)} before gains, reserve and lender fees.
+              </>
+            )}
+          </p>
+        )}
         {q.fullMonths > 0 && (
           <p className="mt-3 text-sm leading-6 text-fg-secondary">
             {q.beforeSchoolMonths > 0 && (
@@ -298,7 +387,7 @@ function Breakdown({ result: q, base }: { result: PayoffPlan; base: HouseholdBas
           }
         />
         <div className="plan-row">
-          <span>Cash after reserve</span>
+          <span>All-cash surplus or shortfall</span>
           {money(p.cashMargin)}
         </div>
         {p.options.some((t) => t.loan > 0) && (
@@ -323,7 +412,7 @@ function Breakdown({ result: q, base }: { result: PayoffPlan; base: HouseholdBas
                 ? 'Only the ' +
                   q.term +
                   '-year term uses your proposed offer. Other rows assume the same rate for comparison.'
-                : 'We pick the shortest term that protects your cash and monthly budget.'}{' '}
+                : 'We minimize interest and charges across terms that protect your cash and monthly budget.'}{' '}
               Keep at least {money(p.buffer)} per month free even after the income drop.
             </p>
             <details className="mt-2 text-sm">
@@ -467,6 +556,8 @@ function Payoff({ base, planner, market }: { base: HouseholdBase; planner: Plann
               q.due,
               q.values.liquid,
               q.plan.saved,
+              q.forecast.afterCosts,
+              q.forecast.forPrice,
               q.plan.choice?.loan,
               q.values.rate,
               q.verdict,
