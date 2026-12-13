@@ -63,7 +63,7 @@ export function currentPayoffInputs(asOf: string, saved?: PayoffRecord) {
 }
 
 export function payoffMarket(
-  west: WestProjection,
+  west: Pick<WestProjection, 'as_of' | 'assumptions' | 'behavioral'>,
   history?: { snapshots?: NetWorthSnapshotRow[] } | null,
   rates?: MortgageRates | null,
 ) {

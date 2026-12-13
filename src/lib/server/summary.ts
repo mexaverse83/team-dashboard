@@ -35,7 +35,7 @@ export interface BuildSummaryOptions {
   /** Clock override for tests; dates are anchored to the Mexico City calendar. */
   now?: Date
   /** Skip the WEST engine (callers that already have it, or tests). */
-  west?: WestProjection | null | false
+  west?: WestProjection | Promise<WestProjection> | null | false
 }
 
 /** Thrown when any underlying Supabase read fails; routes answer 503. */

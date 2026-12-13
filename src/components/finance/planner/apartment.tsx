@@ -9,7 +9,7 @@ import { Page, PageHeader } from '@/components/ui/page'
 import { useFinanceData } from '@/hooks/use-finance-data'
 import { formatDateShort, formatMoney, formatPct } from '@/lib/format'
 import { mexicoCityToday } from '@/lib/dates'
-import { householdBase, type HouseholdBase, type RetirementBalances } from '@/lib/family-decision'
+import type { HouseholdBase } from '@/lib/family-decision'
 import { PayoffMarketCard } from './payoff-market'
 import type { MortgageRates } from '@/lib/mortgage-rates'
 import type { NetWorthSnapshotRow } from '@/lib/net-worth-rows'
@@ -26,10 +26,8 @@ import {
   type PayoffField,
   type PayoffInputs,
 } from '@/lib/west-payoff'
-import type { SummaryResponse } from '@/lib/summary/types'
-import type { WestProjection } from '@/lib/server/west'
 import { useRefreshReport } from '../command-center/use-refresh-report'
-import { readFinance, usePlan, type Planner } from './use-plan'
+import { readFinance, useDecisionInputs, usePlan, type Planner } from './use-plan'
 import { PayoffReview } from './payoff-review'
 
 const money = (n: number) => <span data-money>{formatMoney(n)}</span>
@@ -53,19 +51,17 @@ export function Apartment() {
 }
 
 function ApartmentDay() {
-  const summary = useFinanceData('apartment:summary', readFinance<SummaryResponse>('summary?months=3'))
-  const west = useFinanceData('apartment:west', readFinance<WestProjection>('investments/west-projection'))
-  const retirement = useFinanceData('apartment:retirement', readFinance<RetirementBalances>('retirement'))
+  const inputs = useDecisionInputs()
   const wealth = useFinanceData(
     'apartment:wealth',
     readFinance<{ snapshots: NetWorthSnapshotRow[] }>('net-worth?days=210'),
   )
   const rates = useFinanceData('apartment:rates', readFinance<MortgageRates>('mortgage-rates'))
   const planner = usePlan()
-  const queries = [summary, west, retirement, planner.query]
+  const queries = [inputs, planner.query]
   useRefreshReport([...queries, wealth, rates])
-  const w = west.data
-  const base = w && summary.data && retirement.data && householdBase(summary.data, w, retirement.data)
+  const w = inputs.data?.west
+  const base = inputs.data?.base
   return (
     <Page className="max-w-5xl gap-4">
       <PageHeader

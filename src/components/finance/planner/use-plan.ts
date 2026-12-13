@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import type { DecisionSnapshot } from '@/lib/family-decision'
 import { useFinanceData } from '@/hooks/use-finance-data'
 import { dispatchFinanceEvent, FINANCE_EVENTS } from '@/lib/finance-events'
 import { validEntry, type PlanEntry, type PlanState } from '@/lib/household-plan'
@@ -11,6 +12,10 @@ export function readFinance<T>(path: string) {
     if (!res.ok) throw new Error('Unable to load ' + path)
     return (await res.json()) as T
   }
+}
+
+export function useDecisionInputs() {
+  return useFinanceData('planner:decision-inputs', readFinance<DecisionSnapshot>('planner/decision-inputs'))
 }
 
 export function usePlan() {
