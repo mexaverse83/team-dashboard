@@ -138,6 +138,34 @@ describe('buildImportRows', () => {
 })
 
 describe('review before posting', () => {
+  it('preserves ledger order, legacy fields and exact merchant spacing within the selected card and owner', () => {
+    const row = { transaction_date: '2026-10-01', amount_mxn: 100, merchant: 'Market' }
+    const item = { type: 'expense' as const, transaction_date: '2026-10-01', amount: 100, merchant: 'MARKET', description: null }
+    const decisions = reviewImport([item, { ...item, merchant: 'Market ' }], {
+      owner: 'Laura', method: 'bbva_infinite', categories, rules: [],
+      existing: [
+        { ...row, id: '1', owner: 'Bernardo' },
+        { ...row, id: '2', payment_method: 'amex' },
+        { ...row, id: '3', type: 'income' },
+        { ...row, id: '4', amount_mxn: 101.01 },
+        { ...row, id: '5', merchant: null, description: 'market', owner: 'laura', transaction_date: '2026-09-28', amount_mxn: 99 },
+        { ...row, id: '6', type: 'expense' },
+      ],
+    })
+    expect(decisions.map(d => d.reason)).toEqual(['Possible duplicate · 2026-09-28', ''])
+  })
+
+  it('extends the same batch in order, including flagged rows, without mixing income and expenses', () => {
+    const item = { type: 'expense' as const, transaction_date: '2026-10-01', amount: 100, merchant: null, description: 'Market' }
+    const decisions = reviewImport([
+      item,
+      { ...item, type: 'income' },
+      { ...item, merchant: 'MARKET', transaction_date: '2026-10-04' },
+      { ...item, transaction_date: '2026-10-07' },
+    ], { owner: null, categories, rules: [], existing: [] })
+    expect(decisions.map(d => d.reason)).toEqual(['', '', 'Possible duplicate · 2026-10-01', 'Possible duplicate · 2026-10-04'])
+  })
+
   it('reconciles BBVA purchases without a false 25,000 paycheck', () => {
     const candidates = pdfRowsToCandidates(parseBbvaStatementText(bbvaText))
     const { rows, skipped } = buildImportRows(candidates, {
