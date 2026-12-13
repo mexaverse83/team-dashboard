@@ -27,8 +27,12 @@ vi.mock('@/lib/stock-prices', async importOriginal => ({
   }),
 }))
 vi.mock('@/lib/server/west', () => ({
-  getWestProjection: async () => { if (!state.west) throw new Error('no target'); return state.west },
+  getWestPaidToDate: vi.fn(async () => {
+    if (!state.west) throw new Error('no target')
+    return { target: state.west.target, paid: state.west.current_status.amount_paid }
+  }),
 }))
+import { getWestPaidToDate } from '@/lib/server/west'
 import { GET, POST } from '@/app/api/finance/net-worth/route'
 
 beforeEach(() => {
@@ -94,6 +98,13 @@ describe('net-worth snapshots', () => {
     const run = state.insert.mock.calls.find(([t]) => t === 'finance_automation_runs')?.[1] as Row
     expect(run.status).toBe('warning')
     expect(JSON.stringify(run.details)).toContain('no live price for WALMEX.MX')
+  })
+  it('skips the WEST ledger when there is no WEST property', async () => {
+    vi.mocked(getWestPaidToDate).mockClear()
+    state.tables.finance_real_estate = [{ name: 'House', current_value: 3000000, mortgage_balance: 750000 }]
+    const body = await (await POST(new NextRequest('http://localhost/api/finance/net-worth', { method: 'POST' }))).json()
+    expect(body.breakdown.real_estate).toBe(2250000)
+    expect(getWestPaidToDate).not.toHaveBeenCalled()
   })
   it('falls back to the stored mortgage balance when the WEST tracker is unavailable', async () => {
     state.west = null

@@ -73,6 +73,42 @@ async function cryptoTotal(holdingsP: PromiseLike<Res<CryptoRow[]>>): Promise<{ 
   }
 }
 
+type WestPayment = { amount_mxn: number; transaction_date: string }
+type WestTarget = { amount_paid?: number; updated_at?: string; purchase_date?: string; target_amount?: number }
+
+function postedPayments(supabase: SupabaseClient) {
+  return fetchAllRows<WestPayment>((from, to) => supabase
+    .from('finance_transactions').select('amount_mxn, transaction_date')
+    .eq('merchant', 'WEST').eq('type', 'expense')
+    .order('transaction_date').order('id').range(from, to), { orderKey: 'id' })
+}
+
+function westBalance(target: WestTarget, westRows: WestPayment[]) {
+  // amount_paid is anchored at the target's last manual update; WEST payments
+  // posted since roll in automatically.
+  const paidAnchor = String(target.updated_at || target.purchase_date || '2026-01-01').slice(0, 10)
+  const paidToDate = (target.amount_paid || 0) + westRows
+    .filter(t => t.transaction_date > paidAnchor)
+    .reduce((s, t) => s + (t.amount_mxn || 0), 0)
+
+  const targetAmount = target.target_amount || DEFAULT_TARGET_MXN
+  return { target: targetAmount, paid: paidToDate }
+}
+
+// Equity needs the ledger balance only. It must not depend on market quotes,
+// historical savings or projections of future payments.
+export async function getWestPaidToDate(supabase: SupabaseClient) {
+  const [targets, payments] = await Promise.all([
+    supabase.from('finance_real_estate_targets')
+      .select('amount_paid,updated_at,purchase_date,target_amount').eq('is_active', true).limit(1),
+    postedPayments(supabase),
+  ])
+  const target = must(targets as Res<WestTarget[]>)[0]
+  if (!target) throw new WestTargetNotFoundError()
+  const balance = westBalance(target, payments)
+  return { target: balance.target, paid: Math.round(balance.paid) }
+}
+
 export async function getWestProjection(
   supabase: SupabaseClient,
   { now = new Date(), rate, cryptoGrowth }: WestProjectionOptions = {},
@@ -95,10 +131,7 @@ export async function getWestProjection(
     supabase.from('finance_fixed_income').select('principal, annual_rate, commission_rate, net_annual_rate, updated_at').eq('institution', 'GBM'),
     supabase.from('finance_installments').select('name, installment_amount, installment_count, payments_made, end_date').eq('is_active', true),
     supabase.from('finance_income_sources').select('name, amount').eq('is_active', true).eq('frequency', 'yearly'),
-    fetchAllRows<{ amount_mxn: number; transaction_date: string }>((from, to) => supabase
-      .from('finance_transactions').select('amount_mxn, transaction_date')
-      .eq('merchant', 'WEST').eq('type', 'expense')
-      .order('transaction_date').order('id').range(from, to), 1000, 20000, true),
+    postedPayments(supabase),
     fetchAllRows<TxRow>((from, to) => supabase
       .from('finance_transactions').select(RUN_RATE_COLUMNS)
       .gte('transaction_date', historyStart).lt('transaction_date', `${currentMonth}-01`)
@@ -124,14 +157,7 @@ export async function getWestProjection(
     : (target.sale_deposit_received || 0)
   const gbmConfirmedAt = gbmRecords.map(r => r.updated_at).filter(Boolean).sort().at(-1) ?? null
 
-  // amount_paid is anchored at the target's last manual update; WEST payments
-  // posted since roll in automatically.
-  const paidAnchor = String(target.updated_at || target.purchase_date || '2026-01-01').slice(0, 10)
-  const paidToDate = (target.amount_paid || 0) + westRows
-    .filter(t => t.transaction_date > paidAnchor)
-    .reduce((s, t) => s + (t.amount_mxn || 0), 0)
-
-  const targetAmount = target.target_amount || DEFAULT_TARGET_MXN
+  const { paid: paidToDate, target: targetAmount } = westBalance(target, westRows)
   const schedule: WestSchedule = {
     target_amount: targetAmount,
     delivery_date: String(target.delivery_date).slice(0, 10),
