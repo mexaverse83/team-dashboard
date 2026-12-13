@@ -127,3 +127,14 @@ it('retries quotes on the next request and flags both valuations as incomplete d
   expect(up.west?.current_status.crypto_value).toBe(3800)
   expect(up.summary.crypto?.total_value_mxn).toBe(3800)
 })
+
+it('accepts quantity-only inputs without valuing unknown assets at zero', async () => {
+  const { buildSummaryWithWest } = await import('@/lib/server/summary')
+  const { loadCryptoInputs } = await import('@/lib/server/crypto')
+  quote.mockClear()
+  const inputs = loadCryptoInputs(client, 'quantities')
+  const { west, summary } = await buildSummaryWithWest(client, { now, cryptoInputs: inputs })
+  expect(quote).not.toHaveBeenCalled()
+  expect(summary.crypto?.prices_available).toBe(false)
+  expect(west?.current_status.crypto_value_known).toBe(false)
+})
