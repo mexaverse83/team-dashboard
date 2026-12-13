@@ -82,16 +82,17 @@ export function detectDuplicates(
   existing: Array<{ id: string; transaction_date: string; merchant?: string | null; amount_mxn: number }>,
 ): DuplicateMatch[] {
   if (!candidate.merchant) return []
+  const merchant = candidate.merchant.toLowerCase()
   const candDate = new Date(candidate.transaction_date)
   const matches: DuplicateMatch[] = []
   for (const tx of existing) {
     if (!tx.merchant) continue
-    if (tx.merchant.toLowerCase() !== candidate.merchant.toLowerCase()) continue
+    const amountDiff = Math.abs(tx.amount_mxn - candidate.amount_mxn)
+    if (amountDiff > 1) continue
+    if (tx.merchant.toLowerCase() !== merchant) continue
     const txDate = new Date(tx.transaction_date)
     const dayDiff = Math.abs((txDate.getTime() - candDate.getTime()) / (24 * 60 * 60 * 1000))
     if (dayDiff > 3) continue
-    const amountDiff = Math.abs(tx.amount_mxn - candidate.amount_mxn)
-    if (amountDiff > 1) continue
     matches.push({
       id: tx.id,
       date: tx.transaction_date,

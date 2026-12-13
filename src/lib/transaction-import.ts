@@ -243,13 +243,22 @@ export function reviewImport(
   candidates: ImportCandidate[],
   { rules, categories, existing, owner, method = null }: ImportOptions,
 ): ImportDecision[] {
-  const history = existing
-    .filter(
-      (t) =>
-        (!owner || !t.owner || ownersEqual(owner, t.owner)) &&
-        (!method || !t.payment_method || method === t.payment_method),
-    )
-    .map((t) => ({ ...t, merchant: t.merchant || t.description }))
+  if (!candidates.length) return []
+  // Keep the ledger's order within each merchant because review shows the
+  // first matching date. As in detectDuplicates, ignore case but keep spaces.
+  const byMerchant = new Map<string, ExistingForDedupe[]>()
+  for (const c of candidates) {
+    const label = c.merchant || c.description
+    if (label) byMerchant.set(label.toLowerCase(), [])
+  }
+  for (const t of existing) {
+    const label = t.merchant || t.description
+    const history = label && byMerchant.get(label.toLowerCase())
+    if (!history) continue
+    if (owner && t.owner && !ownersEqual(owner, t.owner)) continue
+    if (method && t.payment_method && method !== t.payment_method) continue
+    history.push(t.merchant ? t : { ...t, merchant: label })
+  }
   return candidates.map((c, i) => {
     if (
       !(c.amount > 0) ||
@@ -267,6 +276,7 @@ export function reviewImport(
       /\b(?:reembolso|devoluci[oó]n|refund|cashback|bonificaci[oó]n)\b/i.test([c.merchant, c.description].join(' '))
     )
       return { row: null, reason: 'Card credit · reconcile separately' }
+    const history = (label && byMerchant.get(label.toLowerCase())) || []
     const duplicates = detectDuplicates(
       { transaction_date: c.transaction_date, merchant: label, amount_mxn: c.amount },
       history.filter((t) => !t.type || t.type === c.type),
