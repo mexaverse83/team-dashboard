@@ -400,12 +400,28 @@ export async function GET(req: NextRequest) {
     const reData = (reRes.data || []) as Record<string, unknown>[]
     const retirementData = (retirementRes.data || []) as Record<string, unknown>[]
 
+    // Validate the required tables before starting the independent valuations.
+    // A missing WEST projection still falls back without hiding summary errors.
+    const holdings = cryptoRes.data || []
+    const peData = (stocksRes.data || []) as Array<Record<string, unknown> & { id: string }>
+    const [quotes, west, summary, stockInputs] = await Promise.all([
+      holdings.length ? fetchCryptoPrices(holdings.map(h => ({
+        symbol: h.symbol as string,
+        coingecko_id: (h.coingecko_id as string | null | undefined) ?? null,
+      }))) : null,
+      getWestProjection(supabase, { now }).catch(e => {
+        console.warn('Investment audit: WEST projection unavailable, using fallback', e instanceof Error ? e.message : e)
+        return null
+      }),
+      buildSummary(supabase, { months: 3, now, west: false }),
+      loadStockInputs(supabase, peData),
+    ])
+
     // Crypto summary
     let cryptoSummary: Record<string, unknown> | null = null
     let usdMxn = FALLBACK_USD_MXN
-    if (cryptoRes.data && cryptoRes.data.length > 0) {
-      const holdings = cryptoRes.data
-      const prices = await fetchCryptoPrices(holdings.map(h => ({ symbol: h.symbol as string, coingecko_id: (h.coingecko_id as string | null | undefined) ?? null }))) ?? {}
+    if (holdings.length) {
+      const prices = quotes ?? {}
       usdMxn = impliedUsdMxn(prices) ?? FALLBACK_USD_MXN
 
       // Unpriced coins stay out of value, cost and P&L (no false loss in an outage).
@@ -426,8 +442,7 @@ export async function GET(req: NextRequest) {
     let westPaid: WestPaidToDate | null = null
     let purchaseFundedMonth: string | null = null
     let lumpSum = { amount: 0, month: null as string | null }
-    try {
-      const west = await getWestProjection(supabase, { now })
+    if (west) {
       const atDelivery = west.projected_at_delivery
       westTarget = Number(west.property?.purchase_price) || westTarget
       if (atDelivery) westGapPct = Math.max(0, Number(atDelivery.gap_pct) || 0)
@@ -439,8 +454,6 @@ export async function GET(req: NextRequest) {
       if (typeof west.savings_plan?.feasible === 'boolean') westFeasible = west.savings_plan.feasible
       westShortfall = Math.max(0, Number(west.savings_plan?.projected_shortfall_at_delivery) || 0)
       lumpSum = { amount: Number(west.schedule?.lump_sum_amount) || 0, month: west.schedule?.lump_sum_month ?? null }
-    } catch (e) {
-      console.warn('Investment audit: WEST projection unavailable, using fallback', e instanceof Error ? e.message : e)
     }
     // Same equity rule as the net-worth snapshot (WEST owes target − paid-to-date).
     const reEquity = reData.reduce((s, p) => s + propertyEquity(p as PropertyLike, westPaid), 0)
@@ -448,18 +461,15 @@ export async function GET(req: NextRequest) {
 
     // Income and emergency-fund coverage come from the summary, so the audit
     // agrees with the Emergency Fund page (months of ESSENTIALS, not income).
-    const summary = await buildSummary(supabase, { months: 3, now, west: false })
     const monthlyIncome = summary.cash_flow.monthly_income
     const debtBalances = (debts || []).reduce((s, d) => s + (Number(d.balance) || 0), 0)
     const debtMinimums = (debts || []).reduce((s, d) => s + (Number(d.minimum_payment) || 0), 0)
     const debtToIncome = monthlyIncome > 0 ? debtMinimums / monthlyIncome : null
     const emergencyMonths = Number(summary?.emergency_fund?.months_covered) || 0
     const emergencyTargetMonths = Number(summary?.emergency_fund?.target_months) || 6
-    const peData = (stocksRes.data || []) as Record<string, unknown>[]
     const peCurrentValue = peData.filter(s => s.asset_type === 'private_equity')
       .reduce((sum, s) => sum + (Number(s.shares || 0) * Number(s.current_price_usd || 0) * usdMxn), 0)
     // Public stocks at the live price × shares (cost when unpriced), as the Stocks tab shows them.
-    const stockInputs = await loadStockInputs(supabase, peData as Array<Record<string, unknown> & { id: string }>)
     const publicStocks = valuePublicStocks(stockInputs.rows as unknown as StockHoldingLike[], stockInputs.quotes, stockInputs.usdMxn ?? usdMxn)
     const finalNetWorth = totalNetWorth + peCurrentValue + publicStocks.valueMXN
 

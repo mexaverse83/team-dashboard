@@ -112,6 +112,10 @@ export function clearPaprikaSearchCache() {
   searchedIds.clear()
 }
 
+// Only public quote IDs and pending prices. Never store holdings, owners,
+// or a completed result here. Each explicit refresh starts its own request.
+const pendingPrices = new Map<string, Promise<CryptoPrices | null>>()
+
 /**
  * Prices keyed by ticker for `coins`: bare tickers (built-in coins) or holding
  * rows carrying `coingecko_id`. Defaults to every built-in coin. Returns null
@@ -123,6 +127,17 @@ export async function fetchCryptoPrices(
   { bust = false }: { bust?: boolean } = {},
 ): Promise<CryptoPrices | null> {
   const ids = resolveCoinIds(coins)
+  if (bust) return loadPrices(ids, true)
+  // Keep insertion order: some callers derive FX from the first priced coin.
+  const key = JSON.stringify(ids)
+  const pending = pendingPrices.get(key)
+  if (pending) return pending
+  const request = loadPrices(ids, false).finally(() => pendingPrices.delete(key))
+  pendingPrices.set(key, request)
+  return request
+}
+
+async function loadPrices(ids: Record<string, string>, bust: boolean): Promise<CryptoPrices | null> {
   let prices: CryptoPrices = {}
   try {
     prices = await fromCoinGecko(ids, bust)

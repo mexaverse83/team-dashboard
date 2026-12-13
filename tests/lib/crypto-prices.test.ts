@@ -110,3 +110,33 @@ describe('fetchCryptoPrices', () => {
     expect(await fetchCryptoPrices(['BTC'])).toBeNull()
   })
 })
+
+describe('concurrent price requests', () => {
+  it('shares identical resolved symbol IDs only until the quote settles', async () => {
+    const call = vi.fn(async () => json({
+      bitcoin: { usd: 100, mxn: 1900 },
+      alternative: { usd: 1, mxn: 19 },
+    }))
+    vi.stubGlobal('fetch', call)
+    const batches = await Promise.all([
+      fetchCryptoPrices(['BTC']),
+      fetchCryptoPrices([{ symbol: 'btc', coingecko_id: 'bitcoin' }]),
+      fetchCryptoPrices([{ symbol: 'BTC', coingecko_id: 'alternative' }]),
+      fetchCryptoPrices(['BTC'], { bust: true }),
+    ])
+    expect(batches.map(p => p?.BTC.usd)).toEqual([100, 100, 1, 100])
+    expect(call).toHaveBeenCalledTimes(3)
+    await fetchCryptoPrices(['BTC'])
+    expect(call).toHaveBeenCalledTimes(4)
+  })
+
+  it('retries after a failed provider and fallback batch', async () => {
+    const call = vi.fn(async () => json({}, false))
+    vi.stubGlobal('fetch', call)
+    expect(await Promise.all([fetchCryptoPrices(['BTC']), fetchCryptoPrices(['BTC'])])).toEqual([null, null])
+    expect(call).toHaveBeenCalledTimes(2)
+    call.mockResolvedValue(json({ bitcoin: { usd: 100, mxn: 1900 } }))
+    expect((await fetchCryptoPrices(['BTC']))?.BTC.mxn).toBe(1900)
+    expect(call).toHaveBeenCalledTimes(3)
+  })
+})
