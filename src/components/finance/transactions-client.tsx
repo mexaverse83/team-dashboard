@@ -186,7 +186,8 @@ export default function TransactionsClient() {
     URL.revokeObjectURL(url)
   }
 
-  const openEdit = (tx: FinanceTransaction) => openQuickAdd({ editTransaction: tx, onDelete: undoDelete.remove })
+  const remove = undoDelete.remove
+  const openEdit = useCallback((tx: FinanceTransaction) => openQuickAdd({ editTransaction: tx, onDelete: remove }), [remove])
   const resetKey = JSON.stringify(filters)
   const pendingDelete = undoDelete.last
   const needsReview = transactions.filter(t => !undoDelete.hidden.has(t.id) && t.type === 'income' && isCardPayment([t.merchant, t.description].join(' ')))
