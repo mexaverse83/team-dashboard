@@ -23,7 +23,9 @@ export const benchmark = {
 export const decisionId = 'west-family-v1'
 export interface DecisionSnapshot {
   base: HouseholdBase | null
-  west: Pick<WestProjection, 'as_of' | 'target' | 'assumptions' | 'behavioral'> & {
+  west: Pick<WestProjection, 'as_of' | 'target'> & {
+    assumptions: Pick<WestProjection['assumptions'], 'investment_return' | 'investment_return_basis'>
+    behavioral: Pick<WestProjection['behavioral'], 'monthly_net_savings_history'>
     current_status: { amount_paid: number }
   }
 }

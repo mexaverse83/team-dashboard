@@ -4,7 +4,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { accruedValue } from '@/lib/fixed-income'
 import { fetchAllRows } from '@/lib/supabase-fetch-all'
-import { fetchCryptoPrices } from '@/lib/crypto-prices'
+import { loadCryptoInputs } from '@/lib/server/crypto'
 import { BABY_PLAN, EDUCATION_FUND_PLAN } from '@/lib/baby-plan'
 import { addMonthsKey, mexicoCityToday } from '@/lib/dates'
 import { householdRunRate, RUN_RATE_COLUMNS, type TxRow } from '@/lib/summary/history'
@@ -22,6 +22,8 @@ export interface WestProjectionOptions {
   rate?: number | null
   /** Crypto annual growth override (the route's ?cryptoGrowth=). */
   cryptoGrowth?: number | null
+  /** The summary can share its in-flight reads. */
+  cryptoInputs?: ReturnType<typeof loadCryptoInputs>
 }
 
 /** No active row in finance_real_estate_targets; the route answers 404. */
@@ -40,18 +42,13 @@ function must<T>(res: Res<T>): T {
 }
 
 /** Live crypto value; `known` is false when prices or holdings couldn't be read (never a silent $0). */
-type CryptoRow = {
-  symbol: string; quantity: number; coingecko_id?: string | null
-  avg_cost_basis_usd?: number | null; cost_currency?: string | null
-}
-
-async function cryptoTotal(holdingsP: PromiseLike<Res<CryptoRow[]>>): Promise<{ value: number; known: boolean }> {
+async function cryptoTotal(inputs: ReturnType<typeof loadCryptoInputs>): Promise<{ value: number; known: boolean }> {
   try {
-    const res = await holdingsP
+    const res = await inputs.holdings
     if (res.error) return { value: 0, known: false }
     const holdings = (res.data || []).filter(h => Number(h.quantity) > 0)
     if (holdings.length === 0) return { value: 0, known: true }
-    const prices = await fetchCryptoPrices(holdings)
+    const prices = await inputs.prices
     if (!prices) return { value: 0, known: false }
     // A coin missing from an otherwise good price answer is valued at cost
     // (as the net-worth snapshot does); with no cost either the total is partial.
@@ -75,7 +72,7 @@ async function cryptoTotal(holdingsP: PromiseLike<Res<CryptoRow[]>>): Promise<{ 
 
 export async function getWestProjection(
   supabase: SupabaseClient,
-  { now = new Date(), rate, cryptoGrowth }: WestProjectionOptions = {},
+  { now = new Date(), rate, cryptoGrowth, cryptoInputs }: WestProjectionOptions = {},
 ) {
   const today = mexicoCityToday(now)
   const currentMonth = today.slice(0, 7)
@@ -85,10 +82,7 @@ export async function getWestProjection(
   const jan1 = `${currentMonth.slice(0, 4)}-01-01`
   const historyStart = jan1 < sixBack ? jan1 : sixBack
 
-  // '*' rather than naming coingecko_id: the column only exists once the
-  // any-coin migration has run, and a named missing column fails the read.
-  const holdingsP = supabase.from('finance_crypto_holdings').select('*')
-  const cryptoP = cryptoTotal(holdingsP as unknown as PromiseLike<Res<CryptoRow[]>>)
+  const cryptoP = cryptoTotal(cryptoInputs ?? loadCryptoInputs(supabase))
   const [targetsRes, debtsRes, gbmRes, installmentsRes, yearlyRes, westRows, historyRows, crypto] = await Promise.all([
     supabase.from('finance_real_estate_targets').select('*').eq('is_active', true).limit(1),
     supabase.from('finance_debts').select('id, balance'),

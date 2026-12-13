@@ -113,5 +113,7 @@ it('matches the full reports with a single mandatory WEST projection', async () 
     results.push(result)
   }
   expect(reads.filter(t => t === 'finance_real_estate_targets')).toHaveLength(1)
+  expect(reads.filter(t => t === 'finance_crypto_holdings')).toHaveLength(1)
+  expect(quote).not.toHaveBeenCalled()
   expect(results[1]).toEqual(results[0])
 })

@@ -6,7 +6,7 @@ import { fetchAllRows } from '@/lib/supabase-fetch-all'
 import { FERTILITY_TREATMENT_PLAN } from '@/lib/fertility-plan'
 import { BABY_PLAN, BABY_PLAN_TAG, looksLikeBabySpend } from '@/lib/baby-plan'
 import { deriveIncomeBaseline, expectedMonthIncome } from '@/lib/household-metrics'
-import { fetchCryptoPrices } from '@/lib/crypto-prices'
+import { loadCryptoInputs } from '@/lib/server/crypto'
 import { addMonthsKey, daysInMonth as daysInMonthOf, mexicoCityDateParts, mxNow } from '@/lib/dates'
 import { CYCLE_MONTHS } from '@/lib/finance-utils'
 import { householdRunRate, isWestPayment, txAmount, type TxRow } from '@/lib/summary/history'
@@ -30,6 +30,8 @@ import { monthlyAverage } from '@/lib/recurring-dates'
 const TX_COLUMNS = 'id,transaction_date,type,amount_mxn,amount,category_id,merchant,tags,owner,coverage_start,coverage_end,created_at'
 
 export interface BuildSummaryOptions {
+  /** A caller computing its own WEST projection can share its holdings and prices. */
+  cryptoInputs?: ReturnType<typeof loadCryptoInputs>
   /** Lookback for the spending averages, clamped to 1–12 (default 3). */
   months?: number
   /** Clock override for tests; dates are anchored to the Mexico City calendar. */
@@ -58,7 +60,7 @@ const rowsOf = <T>(res: Res<T>): T[] => {
 
 export async function buildSummary(
   supabase: SupabaseClient,
-  { months: requestedMonths = 3, now = new Date(), west: westOverride }: BuildSummaryOptions = {},
+  { months: requestedMonths = 3, now = new Date(), west: westOverride, cryptoInputs: suppliedCrypto }: BuildSummaryOptions = {},
 ): Promise<SummaryResponse> {
   const months = Number.isFinite(requestedMonths) ? Math.min(Math.max(Math.trunc(requestedMonths), 1), 12) : 3
   // Every date sits on the household's Mexico City calendar: Vercel runs in
@@ -75,14 +77,7 @@ export async function buildSummary(
   const spendHistoryStart = `${addMonthsKey(month, -6)}-01`
   const readStart = startStr < spendHistoryStart ? startStr : spendHistoryStart
 
-  const holdingsP = Promise.resolve(supabase.from('finance_crypto_holdings').select('*')) as Promise<Res<CryptoHoldingRow>>
-  // Prices start as soon as holdings resolve, alongside the main batch.
-  const pricesP = holdingsP
-    .then(res => {
-      const held = (res.data || []).filter(h => Number(h.quantity) > 0)
-      return held.length > 0 ? fetchCryptoPrices(held) : null
-    })
-    .catch(() => null)
+  const cryptoInputs = suppliedCrypto ?? loadCryptoInputs(supabase)
   // Recurring income starts early too: a USD salary needs the USD/MXN rate,
   // fetched alongside the main batch (and only when a row is in USD).
   const recurringIncomeP = Promise.resolve(supabase.from('finance_recurring_income').select('*').eq('active', true)) as Promise<Res<RecurringIncomeRow>>
@@ -91,7 +86,7 @@ export async function buildSummary(
     .catch(() => null)
   const westP: Promise<WestProjection | null> = westOverride !== undefined
     ? Promise.resolve(westOverride || null)
-    : getWestProjection(supabase, { now }).catch(() => null)
+    : getWestProjection(supabase, { now, cryptoInputs }).catch(() => null)
 
   let batch
   try {
@@ -119,7 +114,7 @@ export async function buildSummary(
         .contains('tags', [BABY_PLAN_TAG]).eq('type', 'expense')
         .gte('transaction_date', `${addMonthsKey(BABY_PLAN.startMonth, -3)}-01`)
         .order('transaction_date').order('id').range(from, to), 1000, 20000, true),
-      holdingsP,
+      cryptoInputs.holdings,
     ])
   } catch {
     throw new SummaryUnavailableError()
@@ -367,7 +362,7 @@ export async function buildSummary(
   // ── Crypto ────────────────────────────────────────────────────────────
   let cryptoSummary: SummaryResponse['crypto'] = null
   try {
-    cryptoSummary = buildCryptoSummary(holdings, await pricesP)
+    cryptoSummary = buildCryptoSummary(holdings, await cryptoInputs.prices)
   } catch (e) {
     console.error('Crypto summary error:', e)
   }
