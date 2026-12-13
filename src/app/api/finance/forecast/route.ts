@@ -72,9 +72,17 @@ export async function GET(req: NextRequest) {
   try {
     results = await Promise.all([
       supabase.from('finance_recurring').select('*').eq('is_active', true),
-      supabase.from('finance_recurring_income').select('*').eq('active', true),
+      // Begin FX as soon as salaries arrive, while the ledger pages load.
+      // MXN-only households need no price request.
+      Promise.resolve(supabase.from('finance_recurring_income').select('*').eq('active', true))
+        .then(async res => ({
+          ...res,
+          usdMxn: res.error ? null : (await incomeUsdMxn(res.data || []))?.rate ?? null,
+        })),
       supabase.from('finance_income_sources').select('*').eq('is_active', true),
-      fetchAllRows<PaymentTransaction>((from, to) => supabase.from('finance_transactions')
+      // Personal schedules exclude household top-ups, variable spending,
+      // plan settlements and the combined payment board.
+      owner ? [] : fetchAllRows<PaymentTransaction>((from, to) => supabase.from('finance_transactions')
         .select<string, PaymentTransaction>(includePayments
           ? 'id,transaction_date,type,amount_mxn,amount,category_id,merchant,tags,recurring_id,installment_id,owner'
           : 'id,transaction_date,type,amount_mxn,amount,category_id,merchant,tags')
@@ -82,13 +90,13 @@ export async function GET(req: NextRequest) {
         .order('transaction_date').order('id').range(from, to), 1000, 20000, true),
       supabase.from('finance_installments').select('*').eq('is_active', true),
       supabase.from('finance_debts').select('*').eq('is_active', true),
-      supabase.from('finance_real_estate_targets').select('*').eq('is_active', true).limit(1),
-      supabase.from('finance_categories').select('id,name'),
+      owner ? null : supabase.from('finance_real_estate_targets').select('*').eq('is_active', true).limit(1),
+      owner ? null : supabase.from('finance_categories').select('id,name'),
     ])
   } catch {
     results = null
   }
-  if (!results || results.some(r => !Array.isArray(r) && r.error)) {
+  if (!results || results.some(r => !Array.isArray(r) && r?.error)) {
     return NextResponse.json({ error: 'Forecast data is temporarily unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
   }
   const [recurringRes, recurringIncomeRes, incomeSourcesRes, txRows, installmentsRes, debtsRes, targetsRes, categoriesRes] = results as [any, any, any, PaymentTransaction[], any, any, any, any]
@@ -97,12 +105,11 @@ export async function GET(req: NextRequest) {
   const incomeSources: any[] = incomeSourcesRes.data || []
   const installments: any[] = installmentsRes.data || []
   const debts: any[] = debtsRes.data || []
-  const target: any = (targetsRes.data || [])[0] ?? null
-  const categories: Array<{ id: string; name: string }> = categoriesRes.data || []
+  const target: any = (targetsRes?.data || [])[0] ?? null
+  const categories: Array<{ id: string; name: string }> = categoriesRes?.data || []
   const catName = new Map(categories.map(c => [c.id, c.name]))
 
-  // USD salaries count at the live USD/MXN rate (no network call without one).
-  const usdMxn = (await incomeUsdMxn(recurringIncome))?.rate ?? null
+  const usdMxn: number | null = recurringIncomeRes.usdMxn
 
   const events: ForecastEvent[] = []
 
@@ -257,9 +264,10 @@ export async function GET(req: NextRequest) {
   // 8. Typical variable spending: median of the last 3 complete months of
   // everything the schedule above doesn't already model, spread per day.
   const byMonth = new Map<string, number>()
+  const variableStart = addMonthsKey(month, -3)
   for (const t of expenses) {
     const m = t.transaction_date.slice(0, 7)
-    if (m >= month || m < addMonthsKey(month, -3)) continue
+    if (m >= month || m < variableStart) continue
     byMonth.set(m, byMonth.get(m) ?? 0)
     if (hasTag(t, ...SCHEDULED_TAGS) || isWestPayment(t) || looksLikeBabySpend(t.merchant, t.category_id ? catName.get(t.category_id) : null)) continue
     byMonth.set(m, (byMonth.get(m) ?? 0) + txAmount(t))
