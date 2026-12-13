@@ -11,13 +11,20 @@ const state = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/finance-api-auth', () => ({ authorizeFinanceRequest: state.financeAuth }))
-vi.mock('@/lib/server/summary', () => ({ buildSummary: vi.fn(async () => { if (!state.summary) throw new Error('down'); return state.summary }) }))
-vi.mock('@/lib/server/west', () => ({ getWestProjection: vi.fn(async () => state.west) }))
+vi.mock('@/lib/server/summary', () => ({
+  buildSummaryWithWest: async () => {
+    if (!state.summary) throw new Error('down')
+    return {
+      summary: state.summary,
+      west: state.west,
+      categories: [{ id: 'c-other', name: 'Other' }, { id: 'c-groc', name: 'Groceries' }, { id: 'c-rent', name: 'Rent' }],
+    }
+  },
+}))
 vi.mock('@/lib/supabase-admin', () => {
   const tables: Record<string, () => unknown> = {
     finance_insights_cache: () => ({ data: state.insights, error: null }),
     finance_transactions: () => ({ data: state.transactions, error: null }),
-    finance_categories: () => ({ data: [{ id: 'c-other', name: 'Other' }, { id: 'c-groc', name: 'Groceries' }, { id: 'c-rent', name: 'Rent' }], error: null }),
   }
   const chain = (table: string): unknown => new Proxy({}, {
     get(_, prop) {
