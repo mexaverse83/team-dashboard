@@ -2,10 +2,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
 import { authorizeFinanceRequest, type AuthOk } from '@/lib/finance-api-auth'
 import { accruedValue } from '@/lib/fixed-income'
-import { fetchCryptoPrices, impliedUsdMxn, type CryptoPrices } from '@/lib/crypto-prices'
+import { fetchCryptoPrices, impliedUsdMxn } from '@/lib/crypto-prices'
 import { addDaysKey, mexicoCityToday } from '@/lib/dates'
 import { configErrorResponse, getAdminClient, withDegradedHeader } from '@/lib/supabase-admin'
-import { getWestProjection } from '@/lib/server/west'
+import { getWestPaidToDate } from '@/lib/server/west'
 import { isWestProperty, propertyEquity, type PropertyLike, type WestPaidToDate } from '@/lib/property-equity'
 import { stockValueMXN } from '@/components/finance/investments/portfolio'
 import type { StockHolding } from '@/components/finance/investments/types'
@@ -131,27 +131,33 @@ async function writeSnapshot(req: NextRequest, auth: AuthOk) {
   // so a snapshot built from stale inputs shows up in the automation panel.
   const warnings: string[] = []
 
-  // Live crypto prices (best-effort; fall back to cost basis if unavailable)
+  // Independent reads. Apply warnings in valuation order even if WEST
+  // finishes first. A missing WEST target still falls back to the stored debt.
+  const holdings = cryptoHoldings.filter((h: { quantity?: number }) => (h.quantity ?? 0) > 0)
+  const [prices, stockInputs, balance] = await Promise.all([
+    holdings.length
+      ? fetchCryptoPrices(holdings).catch(e => {
+          console.error('Crypto valuation failed:', e)
+          warnings.push('crypto prices unavailable — valued at cost basis')
+          return null
+        })
+      : null,
+    loadStockInputs(supabase, stocks as Array<Record<string, unknown> & { id: string }>),
+    realEstate.some(isWestProperty)
+      ? getWestPaidToDate(supabase).catch((error: unknown) => ({ error }))
+      : null,
+  ])
+
   let cryptoTotalMXN = 0
-  let prices: CryptoPrices | null = null
-  try {
-    const holdings = cryptoHoldings.filter((h: { quantity?: number }) => (h.quantity ?? 0) > 0)
-    if (holdings.length > 0) {
-      prices = await fetchCryptoPrices(holdings as Array<{ symbol: string; coingecko_id?: string | null }>) ?? {}
-      for (const h of holdings) {
-        const priceMXN = prices[h.symbol]?.mxn ?? 0
-        if (priceMXN > 0) {
-          cryptoTotalMXN += h.quantity * priceMXN
-        } else if (h.avg_cost_basis_usd) {
-          // No live price: fall back to cost basis (avg_cost_basis_usd stores MXN despite its name)
-          cryptoTotalMXN += h.quantity * h.avg_cost_basis_usd
-          warnings.push(`no live price for ${h.symbol} — valued at cost basis`)
-        }
-      }
+  for (const h of holdings) {
+    const priceMXN = prices?.[h.symbol]?.mxn ?? 0
+    if (priceMXN > 0) {
+      cryptoTotalMXN += h.quantity * priceMXN
+    } else if (h.avg_cost_basis_usd) {
+      // No live price: fall back to cost basis (avg_cost_basis_usd stores MXN despite its name)
+      cryptoTotalMXN += h.quantity * h.avg_cost_basis_usd
+      warnings.push(`no live price for ${h.symbol} — valued at cost basis`)
     }
-  } catch (e) {
-    console.error('Crypto valuation failed:', e)
-    warnings.push('crypto prices unavailable — valued at cost basis')
   }
 
   const liveRate = impliedUsdMxn(prices)
@@ -163,7 +169,6 @@ async function writeSnapshot(req: NextRequest, auth: AuthOk) {
   // the same stockValueMXN the Investments page uses. Public stocks: shares ×
   // the live quote (src/lib/stock-prices.ts); without one, a stored price if
   // the row has one, else cost — flagged as a warning.
-  const stockInputs = await loadStockInputs(supabase, stocks as Array<Record<string, unknown> & { id: string }>)
   const stockRate = stockInputs.usdMxn ?? usdMxn
   type StockRow = { id: string; ticker?: string; asset_type?: string; shares?: number; current_price_usd?: number; current_price_mxn?: number; current_price?: number; avg_cost_basis?: number; currency?: string; cost_mxn?: number | null }
   const stocksTotal = (stockInputs.rows as StockRow[]).reduce((s: number, x) => {
@@ -186,14 +191,11 @@ async function writeSnapshot(req: NextRequest, auth: AuthOk) {
   // amount owed comes from the WEST tracker's paid-to-date (posted payments
   // roll in monthly), not the static mortgage_balance from February (F13).
   let west: WestPaidToDate | null = null
-  try {
-    const projection = await getWestProjection(supabase, { now: startedAt })
-    west = { target: projection.target, paid: projection.current_status.amount_paid }
-  } catch (e) {
-    west = null
-    if (realEstate.some((x: PropertyLike) => isWestProperty(x))) {
-      warnings.push(`WEST projection unavailable — used mortgage_balance (${e instanceof Error ? e.message : String(e)})`)
-    }
+  if (balance && 'error' in balance) {
+    const e = balance.error
+    warnings.push(`WEST projection unavailable — used mortgage_balance (${e instanceof Error ? e.message : String(e)})`)
+  } else {
+    west = balance
   }
   const realEstateBasis: string[] = []
   const realEstateTotal = realEstate.reduce((s: number, x: PropertyLike) => {
