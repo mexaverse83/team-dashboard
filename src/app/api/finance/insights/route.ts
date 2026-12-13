@@ -6,8 +6,7 @@ import { CONTROLLABLE } from '@/lib/controllable-categories'
 import { mexicoCityMonthKey } from '@/lib/dates'
 import { deterministicBriefToInsights } from '@/lib/deterministic-brief'
 import { isInsightUsable, partitionInsights } from '@/lib/insight-freshness'
-import { buildSummary } from '@/lib/server/summary'
-import { getWestProjection } from '@/lib/server/west'
+import { buildSummaryWithWest } from '@/lib/server/summary'
 import { configErrorResponse, getAdminClient, withDegradedHeader } from '@/lib/supabase-admin'
 import { financeLocale, latestCachedBrief, loadLiveBrief, type CachedBriefRow } from '@/lib/automation/live-brief'
 import { recordRun, triggerFromAuth } from '@/lib/automation/runs'
@@ -186,15 +185,13 @@ async function refreshBrief(req: NextRequest, supabase: SupabaseClient, trigger:
     return NextResponse.json({ error }, { status })
   }
 
-  let data: Awaited<ReturnType<typeof buildSummary>>
+  let context
   try {
-    data = await buildSummary(supabase, { months: 3, now: startedAt })
+    context = await buildSummaryWithWest(supabase, { months: 3, now: startedAt })
   } catch (err) {
     return fail(`Failed to build finance data: ${(err as Error).message}`, 503)
   }
-  // WEST readiness is enrichment — generation proceeds without it on failure
-  const west = await getWestProjection(supabase, { now: startedAt }).catch(() => null)
-  const prompt = buildInsightsPrompt(data, west, { controllable: CONTROLLABLE, lang: financeLocale() })
+  const prompt = buildInsightsPrompt(context.summary, context.west, { controllable: CONTROLLABLE, lang: financeLocale() })
 
   try {
     const result = await generateWithAI(prompt)
