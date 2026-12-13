@@ -79,17 +79,26 @@ async function renderPage() {
   const { QuickAddHost } = await import('@/components/finance/quick-add/quick-add-host')
   // The finance layout mounts the one global host next to every page.
   const utils = render(<><Comp /><QuickAddHost /></>)
-  await waitFor(() => expect(screen.getByRole('button', { name: /Add transaction/ })).toBeInTheDocument())
+  // Keep accessible role queries scoped to the header. Checking every
+  // ledger row's computed name and visibility dominates this suite in jsdom.
+  const title = await screen.findByText('Transactions', { selector: 'h1' })
+  const header = within(title.closest('header')!)
+  const add = header.getByRole('button', { name: /Add transaction/ })
   // Flush passive effects so the quick-add host is subscribed before tests click.
   await act(async () => {})
-  return utils
+  return { ...utils, header, add }
+}
+
+function todayRows() {
+  const today = screen.getByRole('heading', { name: /^Today/ })
+  return within(today.closest('details')!)
 }
 
 async function openSheet() {
-  await renderPage()
+  const { add } = await renderPage()
   // The host subscribes in a passive effect that can land a tick after the button paints.
   await waitFor(() => {
-    if (!screen.queryByTestId('modal')) fireEvent.click(screen.getByRole('button', { name: /Add transaction/ }))
+    if (!screen.queryByTestId('modal')) fireEvent.click(add)
     expect(screen.getByTestId('modal')).toBeInTheDocument()
   })
   return within(screen.getByTestId('modal'))
@@ -102,8 +111,9 @@ describe('Transactions page', () => {
   })
 
   it('renders the page header, filters and search', async () => {
-    await renderPage()
+    const { add } = await renderPage()
     expect(screen.getByRole('heading', { name: 'Transactions' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Add transaction/ })).toBe(add)
     expect(screen.getByText('Household activity · MXN')).toBeInTheDocument()
     expect(screen.getByRole('searchbox', { name: 'Search transactions' })).toBeInTheDocument()
     expect(screen.getByRole('radiogroup', { name: 'Transaction type' })).toBeInTheDocument()
@@ -139,12 +149,13 @@ describe('Transactions page', () => {
       {type:'expense',description:'Sample store',merchant:'Sample store',amount:250,date:'2026-09-09',posted:'2026-09-10'},
       {type:'card payment',description:'PAGO TARJETA',merchant:null,amount:25000,date:'2026-09-10'},
     ])
-    const {container}=await renderPage()
-    const open=screen.getByRole('button',{name:'Import transactions'})
+    const { container } = await renderPage()
+    const open = screen.getByRole('button', { name: 'Import transactions' })
     await waitFor(()=>expect(open).toBeEnabled())
     fireEvent.click(open)
     fireEvent.change(container.querySelector('input[type=file]')!,{target:{files:[new File(['synthetic'],'data.pdf',{type:'application/pdf'})]}})
-    const confirm=await screen.findByRole('button',{name:'Import 1 of 2'})
+    const dialog = within(screen.getByTestId('modal'))
+    const confirm = await dialog.findByRole('button', { name: 'Import 1 of 2' })
     expect(screen.getByRole('checkbox',{name:/PAGO TARJETA/})).toBeDisabled()
     const expected=screen.getByLabelText(/Expected new expenses/)
     fireEvent.change(expected,{target:{value:'100'}})
@@ -158,20 +169,18 @@ describe('Transactions page', () => {
   })
 
   it('keeps Import disabled until the whole ledger has loaded (dedupe needs it)', async () => {
-    await renderPage()
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Import transactions' })).toBeEnabled())
+    const { header } = await renderPage()
+    await waitFor(() => expect(header.getByRole('button', { name: 'Import transactions' })).toBeEnabled())
   })
 
   it('groups rows under local-date day headers with totals', async () => {
     await renderPage()
-    const today = screen.getByRole('heading', { name: /^Today/ })
-    const section = today.closest('details')!
-    expect(within(section).getByRole('button', { name: /Edit Oxxo/ })).toBeInTheDocument()
+    expect(todayRows().getByRole('button', { name: /Edit Oxxo/ })).toBeInTheDocument()
   })
 
   it('keeps the edit action in collapsible day groups by default', async () => {
     await renderPage()
-    const row = screen.getByRole('button', { name: /^Edit Oxxo/ })
+    const row = todayRows().getByRole('button', { name: /^Edit Oxxo/ })
     const day = row.closest('details')!
     expect(day.open).toBe(true)
     fireEvent.click(day.querySelector('summary')!)
@@ -194,7 +203,7 @@ describe('Transactions page', () => {
     await renderPage()
     const income = screen.getAllByRole('button', { name: /^Edit Nexaminds, \$55,000 received/ })[0]
     expect(within(income).getByText('+$55,000')).toHaveClass('text-positive')
-    const expense = screen.getByRole('button', { name: /^Edit Oxxo/ })
+    const expense = todayRows().getByRole('button', { name: /^Edit Oxxo/ })
     expect(within(expense).getByText('$87')).toHaveClass('text-fg')
   })
 
@@ -220,10 +229,10 @@ describe('Transactions page', () => {
 
   it('deletes with Undo: the row hides, Undo restores it, nothing is deleted', async () => {
     await renderPage()
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Oxxo' }))
+    fireEvent.click(todayRows().getByRole('button', { name: 'Delete Oxxo' }))
     expect(screen.queryByRole('button', { name: /^Edit Oxxo/ })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
-    expect(screen.getByRole('button', { name: /^Edit Oxxo/ })).toBeInTheDocument()
+    fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }))
+    expect(todayRows().getByRole('button', { name: /^Edit Oxxo/ })).toBeInTheDocument()
     expect(deleteEq).not.toHaveBeenCalled()
   })
 
@@ -231,7 +240,7 @@ describe('Transactions page', () => {
     await renderPage()
     vi.useFakeTimers()
     try {
-      fireEvent.click(screen.getByRole('button', { name: 'Delete Oxxo' }))
+      fireEvent.click(todayRows().getByRole('button', { name: 'Delete Oxxo' }))
       await act(async () => { vi.advanceTimersByTime(5100) })
       expect(deleteEq).toHaveBeenCalledWith('id', 'today-1')
     } finally {
@@ -275,7 +284,7 @@ describe('Quick-add sheet', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Expense saved'))
     expect(changed).toHaveBeenCalled()
     window.removeEventListener('finance:data-changed', changed)
-    fireEvent.click(screen.getByRole('button', { name: 'Add another' }))
+    fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Add another' }))
     expect(screen.getByTestId('modal')).toBeInTheDocument()
   })
 
@@ -388,7 +397,7 @@ describe('Quick-add sheet', () => {
 
   it('offers Delete when editing from the list, which hands the row to Undo', async () => {
     await renderPage()
-    fireEvent.click(screen.getByRole('button', { name: /^Edit Oxxo/ }))
+    fireEvent.click(todayRows().getByRole('button', { name: /^Edit Oxxo/ }))
     fireEvent.click(within(screen.getByTestId('modal')).getByRole('button', { name: /Delete/ }))
     expect(screen.queryByTestId('modal')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Edit Oxxo/ })).not.toBeInTheDocument()
