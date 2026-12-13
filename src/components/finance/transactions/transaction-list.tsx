@@ -3,7 +3,7 @@
 // Day-grouped transaction feed (MOB-14, VIS-15, MOB-12): collapsible day headers
 // with totals, the whole row is the edit button, delete is a swipe (touch)
 // or a hover/focus action (desktop), and rows stream in 50 at a time.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, RefreshCw, Trash2 } from 'lucide-react'
 import type { FinanceTransaction } from '@/lib/finance-types'
 import { CategoryIcon } from '@/components/ui/category-icon'
@@ -21,21 +21,22 @@ function isAutomatic(tx: FinanceTransaction): boolean {
   return tx.source === 'recurring_income' || !!tx.tags?.some(t => t === 'auto-income' || t === 'auto-recurring' || t === 'auto-msi')
 }
 
-export function rowAriaLabel(tx: FinanceTransaction): string {
+export function rowAriaLabel(tx: FinanceTransaction, now?: Date): string {
   const amount = formatMoney(tx.amount_mxn)
   const what = tx.type === 'income' ? `${amount} received` : amount
-  return `Edit ${tx.merchant || tx.category?.name || 'transaction'}, ${what}, ${tx.category?.name || 'Uncategorized'}, ${formatDateShort(tx.transaction_date)}`
+  return `Edit ${tx.merchant || tx.category?.name || 'transaction'}, ${what}, ${tx.category?.name || 'Uncategorized'}, ${formatDateShort(tx.transaction_date, { now })}`
 }
 
 interface RowProps {
   tx: FinanceTransaction
   open: boolean
-  onOpenChange: (open: boolean) => void
+  labelYear: Date
+  onOpenChange: (id: string | null) => void
   onEdit: (tx: FinanceTransaction) => void
   onDelete: (tx: FinanceTransaction) => void
 }
 
-function TransactionRow({ tx, open, onOpenChange, onEdit, onDelete }: RowProps) {
+const TransactionRow = memo(function TransactionRow({ tx, open, labelYear, onOpenChange, onEdit, onDelete }: RowProps) {
   const [drag, setDrag] = useState<number | null>(null)
   const start = useRef<{ x: number; y: number; horizontal: boolean | null } | null>(null)
   const swiped = useRef(false)
@@ -61,7 +62,7 @@ function TransactionRow({ tx, open, onOpenChange, onEdit, onDelete }: RowProps) 
     setDrag(Math.max(-SWIPE_REVEAL - 24, Math.min(0, base + dx)))
   }
   const onTouchEnd = () => {
-    if (drag != null) onOpenChange(drag < -SWIPE_REVEAL / 2)
+    if (drag != null) onOpenChange(drag < -SWIPE_REVEAL / 2 ? tx.id : null)
     setDrag(null)
     start.current = null
   }
@@ -80,8 +81,8 @@ function TransactionRow({ tx, open, onOpenChange, onEdit, onDelete }: RowProps) 
         onTouchEnd={onTouchEnd}
         onTouchCancel={onTouchEnd}
       >
-        <button type="button" aria-label={rowAriaLabel(tx)}
-          onClick={() => { if (swiped.current) { swiped.current = false; return } if (open) { onOpenChange(false); return } onEdit(tx) }}
+        <button type="button" aria-label={rowAriaLabel(tx, labelYear)}
+          onClick={() => { if (swiped.current) { swiped.current = false; return } if (open) { onOpenChange(null); return } onEdit(tx) }}
           className="transaction-edit flex min-h-[60px] min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none sm:px-4">
           <CategoryIcon name={tx.category?.name} itemName={tx.merchant} emoji={tx.category?.icon} colorIndex={tx.category?.sort_order ?? 0} size={36} className="rounded-xl" />
           <span className="min-w-0 flex-1">
@@ -111,7 +112,7 @@ function TransactionRow({ tx, open, onOpenChange, onEdit, onDelete }: RowProps) 
       </div>
     </li>
   )
-}
+})
 
 export interface TransactionListProps {
   transactions: FinanceTransaction[]
@@ -131,6 +132,14 @@ export function TransactionList({ transactions, resetKey, onEdit, onDelete }: Tr
     setLastReset(resetKey)
     setVisible(PAGE_CHUNK)
   }
+
+  // Include the local year so memoized edit labels stay current over New Year.
+  const year = new Date().getFullYear()
+  const labelYear = useMemo(() => new Date(year, 0, 1), [year])
+  const remove = useCallback((tx: FinanceTransaction) => {
+    setOpenRow(null)
+    onDelete(tx)
+  }, [onDelete])
 
   const shown = useMemo(() => transactions.slice(0, visible), [transactions, visible])
   const groups = useMemo(() => groupByDay(shown), [shown])
@@ -167,8 +176,7 @@ export function TransactionList({ transactions, resetKey, onEdit, onDelete }: Tr
           <ul className="divide-y divide-border">
             {group.items.map(tx => (
               <TransactionRow key={tx.id} tx={tx} open={openRow === tx.id}
-                onOpenChange={o => setOpenRow(o ? tx.id : null)} onEdit={onEdit}
-                onDelete={t => { setOpenRow(null); onDelete(t) }} />
+                labelYear={labelYear} onOpenChange={setOpenRow} onEdit={onEdit} onDelete={remove} />
             ))}
           </ul>
         )
