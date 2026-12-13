@@ -17,13 +17,15 @@ import { ChartFigure, ChartGrid, ChartLegend } from '@/components/ui/finance-cha
 import { cn } from '@/lib/utils'
 import type { FinanceDebt } from '@/lib/finance-types'
 import { OwnerDot } from '@/components/finance/owner-dot'
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
+import * as charts from '@/components/ui/chart-primitives'
 
 import { inputCls } from '@/lib/form-style'
 import { CHART, chartAnimationProps, chartAxisProps, chartTooltipProps, chartYAxisMoneyProps, moneyTooltipFormatter } from '@/lib/chart-theme'
 import { recordPayment } from '@/lib/record-payment'
 import { addMonthsKey, monthKey } from '@/lib/dates'
 import { formatCompact, formatMoney, formatMonthLong, formatPct } from '@/lib/format'
+
+const { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } = charts
 
 const DEBT_ICONS: Record<string, LucideIcon> = { credit_card: CreditCard, auto_loan: Car, mortgage: House, student_loan: GraduationCap, personal_loan: FileText, medical: HeartPulse, other: FileText }
 const DEBT_TYPES = [

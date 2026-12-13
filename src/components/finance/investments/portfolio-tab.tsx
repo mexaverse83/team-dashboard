@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { Bitcoin, BarChart3, Home, Landmark, Lock, Shield } from 'lucide-react'
-import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, AreaChart, Area, XAxis, YAxis } from 'recharts'
+import * as charts from '@/components/ui/chart-primitives'
 import { Card, CardHeader } from '@/components/ui/card'
 import { Stat } from '@/components/ui/stat'
 import { MoneyText } from '@/components/ui/money-text'
@@ -18,6 +18,7 @@ import { completeNetWorthPoints, paddedDomain, type Portfolio } from './portfoli
 import type { InvestmentSource, InvestmentsTab } from './types'
 import type { NetWorthData } from './use-investments-data'
 
+const { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, AreaChart, Area, XAxis, YAxis } = charts
 
 interface Props {
   portfolio: Portfolio

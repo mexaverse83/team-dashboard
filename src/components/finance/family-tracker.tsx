@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ArrowRight, Baby, GraduationCap } from 'lucide-react'
-import { ResponsiveContainer, AreaChart, Area, Line, XAxis, YAxis, Tooltip } from 'recharts'
+import * as charts from '@/components/ui/chart-primitives'
 import { Card, CardHeader } from '@/components/ui/card'
 import { Segmented } from '@/components/ui/segmented'
 import { ProgressBar } from '@/components/ui/progress-bar'
@@ -12,6 +12,8 @@ import { RangeField } from '@/components/finance/investments/shared'
 import { EDUCATION_FUND_PLAN, educationFundCurve } from '@/lib/baby-plan'
 import { formatCompact, formatMoney, formatMonthShort, formatPct } from '@/lib/format'
 import { cn } from '@/lib/utils'
+
+const { ResponsiveContainer, AreaChart, Area, Line, XAxis, YAxis, Tooltip } = charts
 
 const SERIES = {
   fund: 'hsl(var(--positive))',

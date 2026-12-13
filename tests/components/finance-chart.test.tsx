@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { Line, LineChart, XAxis, YAxis } from 'recharts'
+import * as charts from '@/components/ui/chart-primitives'
 import { ChartFigure, ChartGrid, ChartLegend, chartXAxisMonthProps, chartYAxisMoneyProps } from '@/components/ui/finance-chart'
+
+const { Line, LineChart, XAxis, YAxis } = charts
 
 const data = [
   { month: '2026-08', spend: 120_000 },

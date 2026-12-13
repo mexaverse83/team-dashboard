@@ -4,9 +4,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react'
 import { GlassCard } from '@/components/ui/glass-card'
 import { Check } from 'lucide-react'
 import Link from 'next/link'
-import {
-  ResponsiveContainer, AreaChart, Area, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
-} from 'recharts'
+import * as charts from '@/components/ui/chart-primitives'
 import { CHART_TOOLTIP_STYLE } from '@/lib/chart-style'
 import { CHART } from '@/lib/chart-theme'
 import { OWNERS } from '@/lib/owners'
@@ -15,6 +13,10 @@ import { projectWest, type WestSchedule } from '@/lib/west-projection'
 import { mexicoCityToday, parseLocalDateKey } from '@/lib/dates'
 import { nextWestMilestone } from '@/lib/west-milestones'
 import { formatCompact, formatDateShort, formatMonthShort } from '@/lib/format'
+
+const {
+  ResponsiveContainer, AreaChart, Area, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
+} = charts
 
 function cn(...c: (string | false | null | undefined)[]) { return c.filter(Boolean).join(' ') }
 function fmt(n: number, d = 0) { return new Intl.NumberFormat('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }).format(n) }

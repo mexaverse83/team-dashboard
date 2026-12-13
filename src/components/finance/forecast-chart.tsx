@@ -1,12 +1,14 @@
 'use client'
 
-import {
-  ComposedChart, Area, Line, XAxis, YAxis,
-  Tooltip, ResponsiveContainer, ReferenceLine, Bar,
-} from 'recharts'
+import * as charts from '@/components/ui/chart-primitives'
 import { ChartFigure, ChartGrid } from '@/components/ui/finance-chart'
 import { CHART, chartAnimationProps, chartAxisProps, chartTooltipProps } from '@/lib/chart-theme'
 import { formatCompact, formatDateShort } from '@/lib/format'
+
+const {
+  ComposedChart, Area, Line, XAxis, YAxis,
+  Tooltip, ResponsiveContainer, ReferenceLine, Bar,
+} = charts
 
 type ForecastPoint = {
   date: string

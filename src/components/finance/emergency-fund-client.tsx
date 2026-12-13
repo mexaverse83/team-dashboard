@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { ArrowRight, Check, ChevronDown, CircleHelp, Landmark, RotateCcw, ShieldCheck, X } from 'lucide-react'
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
+import * as charts from '@/components/ui/chart-primitives'
 import { supabase } from '@/lib/supabase'
 import { useFinanceData } from '@/hooks/use-finance-data'
 import { PageTransition } from '@/components/page-transition'
@@ -22,6 +22,8 @@ import { inputCls } from '@/lib/form-style'
 import { cn } from '@/lib/utils'
 import type { Tone } from '@/lib/budget-tone'
 import type { SummaryResponse } from '@/lib/summary/types'
+
+const { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } = charts
 
 // Answer-first Emergency Fund (VIS-12, UX-05, F02 display): months covered,
 // balance, target and surplus up top; setup lives in a Settings disclosure.
